@@ -4,6 +4,7 @@
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
 #import "NoteSearch.h"
+#import "NoteSearchPopup.h"
 #import "NoteSearchResults.h"
 #import "NotepadSettings.h"
 #import "SessionStore.h"
@@ -1379,6 +1380,68 @@ static NSButton *SettingsSwitchInView(NSView *view, NSString *key) {
     return [control isKindOfClass:NSButton.class] ? (NSButton *)control : nil;
 }
 
+static void TestNoteSearchPopup(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 780, 540)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    NSView *root = window.contentView;
+    __block NPNoteSearchMatch *opened;
+    NPNoteSearchPopup *popup = [[NPNoteSearchPopup alloc] initWithOpenResult:^(NPNote *note, NPNoteSearchMatch *match) {
+        opened = match;
+    }];
+    NSView *panel = popup.view;
+    panel.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addSubview:panel];
+    NSLayoutConstraint *width = [panel.widthAnchor constraintEqualToConstant:540];
+    width.priority = NSLayoutPriorityWindowSizeStayPut - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        [panel.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
+        [panel.centerYAnchor constraintEqualToAnchor:root.centerYAnchor],
+        [panel.leadingAnchor constraintGreaterThanOrEqualToAnchor:root.leadingAnchor constant:16],
+        [panel.trailingAnchor constraintLessThanOrEqualToAnchor:root.trailingAnchor constant:-16],
+        [panel.topAnchor constraintGreaterThanOrEqualToAnchor:root.topAnchor constant:16],
+        [panel.bottomAnchor constraintLessThanOrEqualToAnchor:root.bottomAnchor constant:-16],
+        width,
+    ]];
+    [root layoutSubtreeIfNeeded];
+    CGFloat collapsedHeight = NSHeight(panel.frame);
+    Expect(popup.results.view.hidden && !popup.results.view.superview && collapsedHeight < 80,
+           @"An empty note search popup shows only its search field.");
+    Expect([window makeFirstResponder:popup.searchField] && popup.searchField.currentEditor != nil,
+           @"The popup search field accepts keyboard focus.");
+
+    NPNote *draft = [NPNote new];
+    draft.text = [@"Draft\n" stringByPaddingToLength:1200 withString:@"One sentence with another result. " startingAtIndex:0];
+    NSArray<NPNoteSearchGroup *> *groups = NPSearchNotes(@[draft], @"result");
+    [popup showGroups:groups];
+    [root layoutSubtreeIfNeeded];
+    Expect(!popup.results.view.hidden && NSHeight(popup.results.view.frame) > 260,
+           @"Populated note search expands to a scrollable list.");
+    [popup.results moveSelectionBy:-1];
+    [popup.results openSelectedResult];
+    Expect(opened == groups.firstObject.matches.lastObject,
+           @"The popup delivers the chosen search match.");
+
+    NSSize narrow = NSMakeSize(330, 180);
+    [window setContentSize:narrow];
+    [root layoutSubtreeIfNeeded];
+    Expect(NSEqualSizes(root.bounds.size, narrow) && NSContainsRect(NSInsetRect(root.bounds, 15, 15), panel.frame) &&
+           fabs(NSMidX(panel.frame) - NSMidX(root.bounds)) < 1 && fabs(NSMidY(panel.frame) - NSMidY(root.bounds)) < 1,
+           @"The search popup stays centered and within the narrow window.");
+    Expect(NSHeight(popup.searchField.frame) == 36 && NSHeight(popup.results.view.frame) > 50 &&
+           NSWidth(popup.results.view.frame) > 250,
+           @"A short window keeps the full search field and a usable scroll viewport.");
+
+    [popup clearResults];
+    [root layoutSubtreeIfNeeded];
+    Expect(popup.results.view.hidden && !popup.results.view.superview && NSHeight(panel.frame) == collapsedHeight &&
+           popup.searchField.currentEditor != nil,
+           @"Clearing search collapses results and leaves the field focused.");
+    [window close];
+    puts("PASS note search popup");
+}
+
 static void TestKanbanSetting(void) {
     NSString *suite = NSUUID.UUID.UUIDString;
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -1984,6 +2047,8 @@ static void TestNoteSearchLayout(void) {
                                                      backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
     NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
+    add.bordered = NO;
+    NSBezelStyle originalBezelStyle = add.bezelStyle;
     NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
     strip.frame = NSMakeRect(0, 0, 330, 40);
     [window.contentView addSubview:strip];
@@ -1994,10 +2059,13 @@ static void TestNoteSearchLayout(void) {
     }
     NSView *selected = document.subviews.lastObject;
     [strip updateLayoutWithUtilityTabs:@[] selectedTab:selected];
-    NSSearchField *search = strip.searchField;
+    NSButton *search = strip.searchButton;
     NSButton *allTabs = AllTabsButtonInStrip(strip);
-    Expect([search isKindOfClass:NSSearchField.class] && search.hidden && !strip.showsNoteSearch,
-           @"The note search field starts hidden.");
+    Expect([search isKindOfClass:NSButton.class] && search.hidden && !strip.showsNoteSearch,
+           @"The search button starts hidden until note search is enabled.");
+    Expect(search.image && search.imagePosition == NSImageOnly &&
+           [search.accessibilityLabel isEqualToString:@"Search across notes"] && [search.toolTip containsString:@"⇧⌘F"],
+           @"The magnifier is an icon-only button with an accessible label and keyboard shortcut.");
     NSRect unreservedViewport = scroller.frame;
 
     strip.showsNoteSearch = YES;
@@ -2005,8 +2073,9 @@ static void TestNoteSearchLayout(void) {
     NSRect searchFrame = [search convertRect:search.bounds toView:strip];
     Expect(!search.hidden && !NSIsEmptyRect(searchFrame) && NSContainsRect(strip.bounds, searchFrame) &&
            NSMinX(searchFrame) >= NSMaxX(allTabs.frame) && NSMinX(searchFrame) >= NSMaxX(add.frame) &&
-           NSMinX(searchFrame) >= NSMaxX(scroller.frame),
-           @"At minimum window width note search stays to the right of the tabs, New Tab, and All Tabs.");
+           NSMinX(searchFrame) >= NSMaxX(scroller.frame) && !search.bordered &&
+           fabs(NSWidth(searchFrame) - NSWidth(add.frame)) < 0.5 && fabs(NSMidY(searchFrame) - NSMidY(add.frame)) < 0.5,
+           @"At minimum window width the compact search button stays to the right of the tabs, New Tab, and All Tabs.");
     Expect(!allTabs.hidden && TabIsVisible(selected, scroller) && !scroller.hasHorizontalScroller,
            @"With search enabled, crowded tabs remain usable through the existing overflow behavior.");
     NSPoint searchCenter = NSMakePoint(NSMidX(searchFrame), NSMidY(searchFrame));
@@ -2019,13 +2088,23 @@ static void TestNoteSearchLayout(void) {
 
     strip.showsTabsInSidebar = YES;
     strip.frame = NSMakeRect(0, 0, 112, 240);
+    NSRect originalSidebarAddFrame = add.frame;
     strip.showsNoteSearch = YES;
     [window.contentView layoutSubtreeIfNeeded];
     searchFrame = [search convertRect:search.bounds toView:strip];
     Expect(!search.hidden && !NSIsEmptyRect(searchFrame) && NSContainsRect(strip.bounds, searchFrame) &&
-           NSMaxX(searchFrame) <= NSMinX(add.frame) && fabs(NSMidY(searchFrame) - NSMidY(add.frame)) < 0.5 &&
+           NSMaxX(searchFrame) < NSMinX(add.frame) && fabs(NSMidY(searchFrame) - NSMidY(add.frame)) < 0.5 &&
+           fabs(NSWidth(searchFrame) - NSWidth(add.frame)) < 0.5 &&
+           fabs(NSMinX(searchFrame) - NSMinX(scroller.frame)) < 0.5 &&
+           fabs(NSMaxX(add.frame) - NSMaxX(scroller.frame)) < 0.5 &&
            NSMinY(searchFrame) >= NSMaxY(scroller.frame) && allTabs.hidden && scroller.hasVerticalScroller,
-           @"The narrow sidebar has search and New Tab side by side, with the scrolling tab list below.");
+           @"The narrow sidebar spreads Search and New Tab equally across the row above the tab list.");
+    Expect(search.bordered && add.bordered && search.bezelStyle == add.bezelStyle,
+           @"The two sidebar controls have matching button styling.");
+    strip.showsNoteSearch = NO;
+    Expect(search.hidden && NSEqualRects(add.frame, originalSidebarAddFrame) &&
+           !add.bordered && add.bezelStyle == originalBezelStyle,
+           @"Disabling search restores the single sidebar New Tab control.");
     [window close];
     puts("PASS note search layout");
 }
@@ -2320,6 +2399,7 @@ int main(void) {
         TestSettingsDefaults();
         TestNoteSearch();
         TestNoteSearchResults();
+        TestNoteSearchPopup();
         TestKanbanSetting();
         TestCustomThemeSettings();
         TestCustomThemeContrast();

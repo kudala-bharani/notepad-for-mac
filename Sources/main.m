@@ -3,7 +3,7 @@
 #import "EditorTypography.h"
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
-#import "NoteSearchResults.h"
+#import "NoteSearchPopup.h"
 #import "NotepadSettings.h"
 #import "KanbanBoard.h"
 #import "KanbanView.h"
@@ -144,9 +144,9 @@ static NSDate *FileModificationDate(NSURL *url) {
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL searchAcrossNotes;
 @property (nonatomic, strong) NSMenuItem *noteSearchMenuItem;
-@property (nonatomic, strong) NPNoteSearchResults *noteSearchResults;
+@property (nonatomic, strong) NPNoteSearchPopup *noteSearchPopup;
 @property (nonatomic, copy) NSString *displayedNoteSearchQuery;
-@property (nonatomic, strong) NSLayoutConstraint *noteSearchHeight;
+@property (nonatomic, weak) NSResponder *noteSearchPreviousResponder;
 @property (nonatomic, strong) id noteSearchClickMonitor;
 @property (nonatomic) BOOL spellCheckingEnabled;
 @property (nonatomic) BOOL clickablePastedURLs;
@@ -490,9 +490,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     self.noteSearchMenuItem.hidden = !self.searchAcrossNotes;
     [self dismissNoteSearch];
-    if (!self.searchAcrossNotes) {
-        self.tabStrip.searchField.stringValue = @"";
-    }
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
     else if (self.showsTabsInSidebar != wasSidebar || self.dragToReorderTabs != wasReorderingEnabled) [self rebuildTabs];
     else [self updateTabLayout];
@@ -608,10 +605,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [root addSubview:self.titlebarBacking];
     NSButton *add = IconButton(@"plus", @"New Tab (⌘T)", self, @selector(newTab:));
     NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
-    strip.searchField.delegate = self;
-    strip.searchField.target = self;
-    strip.searchField.action = @selector(submitNoteSearch:);
-    strip.searchField.sendsWholeSearchString = YES;
+    strip.searchButton.target = self;
+    strip.searchButton.action = @selector(focusNoteSearch:);
     __weak NPApp *app = self;
     strip.selectTab = ^(NSView *view) {
         [app tabClicked:((NPTab *)view).selectButton];
@@ -1103,37 +1098,82 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)showFind:(NSMenuItem *)sender {
+    [self dismissNoteSearch];
     if ([self isShowingSettings]) {
         [self.settingsController focusSearch];
         return;
     }
     NPLiveEditor *editor = [self activeEditor];
     if (!editor) return;
-    [self dismissNoteSearch];
     [self.window makeFirstResponder:editor];
     [editor performTextFinderAction:sender];
 }
 
 - (void)focusNoteSearch:(id)sender {
     if (!self.searchAcrossNotes || !self.window) return;
-    [self.tabStrip.searchField selectText:sender];
-    [self updateNoteSearch];
+    if (!self.noteSearchPopup) [self showNoteSearchPopup];
+    [self.noteSearchPopup.searchField selectText:sender];
 }
 
-- (void)controlTextDidBeginEditing:(NSNotification *)notification {
-    if (notification.object == self.tabStrip.searchField) [self updateNoteSearch];
+- (void)showNoteSearchPopup {
+    NSResponder *previous = self.window.firstResponder;
+    if ([previous isKindOfClass:NSTextView.class] && [(NSTextView *)previous isFieldEditor]) {
+        id field = [(NSTextView *)previous delegate];
+        previous = [field isKindOfClass:NSControl.class] ? field : nil;
+    }
+    self.noteSearchPreviousResponder = previous;
+
+    __weak NPApp *app = self;
+    NPNoteSearchPopup *popup = [[NPNoteSearchPopup alloc] initWithOpenResult:^(NPNote *note, NPNoteSearchMatch *match) {
+        [app openNoteSearchResult:note match:match];
+    }];
+    self.noteSearchPopup = popup;
+    NSSearchField *field = popup.searchField;
+    field.delegate = self;
+    field.target = self;
+    field.action = @selector(submitNoteSearch:);
+
+    NSView *root = self.window.contentView;
+    NSView *panel = popup.view;
+    panel.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addSubview:panel positioned:NSWindowAbove relativeTo:nil];
+    NSLayoutConstraint *width = [panel.widthAnchor constraintEqualToConstant:540];
+    width.priority = NSLayoutPriorityWindowSizeStayPut - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        [panel.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
+        [panel.centerYAnchor constraintEqualToAnchor:root.centerYAnchor],
+        [panel.leadingAnchor constraintGreaterThanOrEqualToAnchor:root.leadingAnchor constant:16],
+        [panel.trailingAnchor constraintLessThanOrEqualToAnchor:root.trailingAnchor constant:-16],
+        [panel.topAnchor constraintGreaterThanOrEqualToAnchor:root.topAnchor constant:16],
+        [panel.bottomAnchor constraintLessThanOrEqualToAnchor:root.bottomAnchor constant:-16],
+        width,
+    ]];
+    [root layoutSubtreeIfNeeded];
+
+    self.noteSearchClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown
+        handler:^NSEvent *(NSEvent *event) {
+        NPApp *current = app;
+        if (event.window == current.window) {
+            NSPoint point = event.locationInWindow;
+            NSButton *button = current.tabStrip.searchButton;
+            if (!NSPointInRect([panel convertPoint:point fromView:nil], panel.bounds) &&
+                !NSPointInRect([button convertPoint:point fromView:nil], button.bounds)) [current dismissNoteSearch];
+        }
+        return event;
+    }];
 }
 
 - (void)controlTextDidChange:(NSNotification *)notification {
-    if (notification.object == self.tabStrip.searchField) [self updateNoteSearch];
+    if (notification.object == self.noteSearchPopup.searchField) [self updateNoteSearch];
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
-    if (control != self.tabStrip.searchField || !self.noteSearchResults.view.superview) return NO;
+    NPNoteSearchPopup *popup = self.noteSearchPopup;
+    if (!popup || control != popup.searchField || editor.hasMarkedText) return NO;
     if (command == @selector(moveDown:) || command == @selector(moveUp:)) {
-        [self.noteSearchResults moveSelectionBy:command == @selector(moveDown:) ? 1 : -1];
+        [popup.results moveSelectionBy:command == @selector(moveDown:) ? 1 : -1];
     } else if (command == @selector(insertNewline:)) {
-        [self.noteSearchResults openSelectedResult];
+        [self submitNoteSearch:popup.searchField];
     } else if (command == @selector(cancelOperation:)) {
         [self dismissNoteSearch];
     } else {
@@ -1144,28 +1184,25 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)submitNoteSearch:(NSSearchField *)sender {
     if (![self.displayedNoteSearchQuery isEqualToString:[self noteSearchQuery]]) [self updateNoteSearch];
-    [self.noteSearchResults openSelectedResult];
+    if (self.displayedNoteSearchQuery.length) [self.noteSearchPopup.results openSelectedResult];
 }
 
 - (NSString *)noteSearchQuery {
-    NSSearchField *field = self.tabStrip.searchField;
+    NSSearchField *field = self.noteSearchPopup.searchField;
     NSString *value = field.currentEditor.string ?: field.stringValue;
     return [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
 - (void)updateNoteSearch {
-    NSSearchField *field = self.tabStrip.searchField;
+    NPNoteSearchPopup *popup = self.noteSearchPopup;
+    if (!popup) return;
     NSString *query = [self noteSearchQuery];
-    if (!self.searchAcrossNotes || !query.length || !field.window || field.hiddenOrHasHiddenAncestor) {
-        [self dismissNoteSearch];
+    self.displayedNoteSearchQuery = query;
+    if (!query.length) {
+        [popup clearResults];
         return;
     }
-    if (!self.noteSearchResults) {
-        __weak NPApp *app = self;
-        self.noteSearchResults = [[NPNoteSearchResults alloc] initWithOpenResult:^(NPNote *note, NPNoteSearchMatch *match) {
-            [app openNoteSearchResult:note match:match];
-        }];
-    }
+
     NSArray<NPNoteSearchGroup *> *groups;
     if (self.markdownEnabled) {
         // A restored Markdown tab may not have built its editor yet. Search the text it will display.
@@ -1176,56 +1213,29 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     } else {
         groups = NPSearchNotes(self.session.notes, query);
     }
-    self.displayedNoteSearchQuery = query;
-    [self.noteSearchResults showGroups:groups];
-    if (!self.noteSearchResults.view.superview) [self showNoteSearchBelowField:field];
-    self.noteSearchHeight.constant = self.noteSearchResults.preferredContentSize.height;
-}
-
-- (void)showNoteSearchBelowField:(NSSearchField *)field {
-    // Keep results in the note window so typing continues in the search field.
-    NSView *root = self.window.contentView;
-    NSView *results = self.noteSearchResults.view;
-    results.translatesAutoresizingMaskIntoConstraints = NO;
-    [root addSubview:results positioned:NSWindowAbove relativeTo:nil];
-    NSLayoutConstraint *width = [results.widthAnchor constraintEqualToConstant:self.noteSearchResults.preferredContentSize.width];
-    width.priority = NSLayoutPriorityDefaultHigh;
-    self.noteSearchHeight = [results.heightAnchor constraintEqualToConstant:self.noteSearchResults.preferredContentSize.height];
-    self.noteSearchHeight.priority = NSLayoutPriorityDefaultHigh;
-    NSLayoutConstraint *edge = self.showsTabsInSidebar ?
-        [results.leadingAnchor constraintEqualToAnchor:field.leadingAnchor] :
-        [results.trailingAnchor constraintEqualToAnchor:field.trailingAnchor];
-    edge.priority = NSLayoutPriorityDefaultHigh - 1;
-    [NSLayoutConstraint activateConstraints:@[
-        [results.topAnchor constraintEqualToAnchor:field.bottomAnchor constant:4],
-        [results.leadingAnchor constraintGreaterThanOrEqualToAnchor:root.leadingAnchor constant:8],
-        [results.trailingAnchor constraintLessThanOrEqualToAnchor:root.trailingAnchor constant:-8],
-        [results.bottomAnchor constraintLessThanOrEqualToAnchor:root.bottomAnchor constant:-8],
-        width, self.noteSearchHeight, edge,
-    ]];
-
-    __weak NPApp *app = self;
-    self.noteSearchClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown
-        handler:^NSEvent *(NSEvent *event) {
-        NPApp *current = app;
-        if (event.window == current.window) {
-            NSPoint point = event.locationInWindow;
-            if (!NSPointInRect([field convertPoint:point fromView:nil], field.bounds) &&
-                !NSPointInRect([results convertPoint:point fromView:nil], results.bounds)) [current dismissNoteSearch];
-        }
-        return event;
-    }];
+    [popup showGroups:groups];
 }
 
 - (void)dismissNoteSearch {
+    NPNoteSearchPopup *popup = self.noteSearchPopup;
+    if (!popup) return;
     if (self.noteSearchClickMonitor) {
         [NSEvent removeMonitor:self.noteSearchClickMonitor];
         self.noteSearchClickMonitor = nil;
     }
-    [self.noteSearchResults.view removeFromSuperview];
-    self.noteSearchResults = nil;
+
+    NSResponder *focused = self.window.firstResponder;
+    BOOL restoreFocus = focused == popup.searchField.currentEditor ||
+        ([focused isKindOfClass:NSView.class] && [(NSView *)focused isDescendantOf:popup.view]);
+    NSResponder *previous = self.noteSearchPreviousResponder;
+    [popup.view removeFromSuperview];
+    self.noteSearchPopup = nil;
     self.displayedNoteSearchQuery = nil;
-    self.noteSearchHeight = nil;
+    self.noteSearchPreviousResponder = nil;
+    if (restoreFocus) {
+        if ([previous isKindOfClass:NSView.class] && [(NSView *)previous window] != self.window) previous = nil;
+        [self.window makeFirstResponder:previous ?: [self activeEditor]];
+    }
 }
 
 - (void)openNoteSearchResult:(NPNote *)note match:(NPNoteSearchMatch *)match {
