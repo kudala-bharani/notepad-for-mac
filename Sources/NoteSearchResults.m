@@ -39,6 +39,7 @@
     self.table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
     NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"Result"];
     column.minWidth = 0;
+    column.width = NSWidth(self.table.bounds);
     [self.table addTableColumn:column];
     self.table.target = self;
     self.table.action = @selector(openClickedResult:);
@@ -54,6 +55,13 @@
     surface.contentViewMargins = NSMakeSize(1, 1);
     surface.contentView = scroll;
     self.view = surface;
+}
+
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    NSTableColumn *column = self.table.tableColumns.firstObject;
+    CGFloat width = NSWidth(self.table.enclosingScrollView.contentView.bounds);
+    if (width > 0 && fabs(column.width - width) > 0.5) column.width = width;
 }
 
 - (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups {

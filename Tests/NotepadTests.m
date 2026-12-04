@@ -1093,6 +1093,20 @@ static void TestNoteSearchResults(void) {
            NSIntersectsRect(scroll.documentVisibleRect, selectedFrame),
            @"Arrow navigation scrolls the selected result into view.");
 
+    NPNote *longDraft = [NPNote new];
+    longDraft.text = @"Draft\nThe invoice includes the cost of repairs and the cost of restoring the items, plus a long and very useful set of notes.";
+    [results showGroups:NPSearchNotes(@[longDraft], @"invoice")];
+    [window setContentSize:NSMakeSize(280, 140)];
+    [window.contentView layoutSubtreeIfNeeded];
+    [results moveSelectionBy:1];
+    NSTableCellView *wrapped = [table viewAtColumn:0 row:1 makeIfNecessary:YES];
+    [wrapped layoutSubtreeIfNeeded];
+    NSTextField *label = wrapped.textField;
+    CGFloat labelWidth = NSWidth(label.bounds);
+    NSSize needed = [label.cell cellSizeForBounds:NSMakeRect(0, 0, labelWidth, 1000)];
+    Expect(labelWidth >= NSWidth(table.bounds) - 40 && needed.height > 20 && NSHeight(label.bounds) + 1 >= needed.height,
+           @"A long sentence uses the narrow results width and wraps without clipping.");
+
     openedNote = nil;
     [results showGroups:@[]];
     [results moveSelectionBy:1];
