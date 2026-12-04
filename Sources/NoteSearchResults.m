@@ -31,12 +31,18 @@
     self.table.identifier = @"NotepadNoteSearchResults";
     self.table.accessibilityLabel = @"Note search results";
     self.table.style = NSTableViewStylePlain;
-    self.table.rowHeight = 28;
+    self.table.rowHeight = 32;
+    self.table.usesAutomaticRowHeights = YES;
     self.table.intercellSpacing = NSMakeSize(0, 0);
     self.table.headerView = nil;
     self.table.backgroundColor = NSColor.clearColor;
     self.table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
-    [self.table addTableColumn:[[NSTableColumn alloc] initWithIdentifier:@"Result"]];
+    NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@"Result"];
+    column.minWidth = 0;
+    column.width = NSWidth(self.table.bounds);
+    [self.table addTableColumn:column];
+    self.table.target = self;
+    self.table.action = @selector(openClickedResult:);
     self.table.dataSource = self;
     self.table.delegate = self;
     scroll.documentView = self.table;
@@ -49,6 +55,13 @@
     surface.contentViewMargins = NSMakeSize(1, 1);
     surface.contentView = scroll;
     self.view = surface;
+}
+
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    NSTableColumn *column = self.table.tableColumns.firstObject;
+    CGFloat width = NSWidth(self.table.enclosingScrollView.contentView.bounds);
+    if (width > 0 && fabs(column.width - width) > 0.5) column.width = width;
 }
 
 - (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups {
@@ -84,30 +97,31 @@
     NPNoteSearchResultRow *row = self.rows.count ? self.rows[index] : nil;
     NSString *title = row.match.excerpt ?: row.group.title ?: @"No matching notes";
     NSFont *font = [NSFont systemFontOfSize:13 weight:row && !row.match ? NSFontWeightSemibold : NSFontWeightRegular];
-    NSControl *text;
-    if ([self tableView:tableView shouldSelectRow:index]) {
-        NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(openClickedResult:)];
-        button.tag = index;
-        button.bordered = NO;
-        button.alignment = NSTextAlignmentLeft;
-        button.accessibilityHelp = row.match ? row.group.title : nil;
-        text = button;
-    } else {
-        NSTextField *label = [NSTextField labelWithString:title];
-        if (!row) label.textColor = NSColor.secondaryLabelColor;
-        text = label;
+    NSMutableAttributedString *content = [[NSMutableAttributedString alloc] initWithString:title
+        attributes:@{NSFontAttributeName: font}];
+    NSRange matchRange = row.match ? row.match.excerptMatchRange :
+        (row ? row.group.titleMatchRange : NSMakeRange(NSNotFound, 0));
+    if (matchRange.location != NSNotFound && matchRange.length) {
+        [content addAttributes:@{
+            NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightBold],
+            NSBackgroundColorAttributeName: [NSColor.controlAccentColor colorWithAlphaComponent:0.22],
+        } range:matchRange];
     }
-    text.font = font;
-    text.cell.lineBreakMode = NSLineBreakByTruncatingTail;
-    [text setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+    NSTextField *label = [NSTextField wrappingLabelWithString:title];
+    label.attributedStringValue = content;
+    label.accessibilityHelp = row.match ? row.group.title : nil;
+    if (!row) label.textColor = NSColor.secondaryLabelColor;
+    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     NSTableCellView *cell = [[NSTableCellView alloc] initWithFrame:NSZeroRect];
-    text.translatesAutoresizingMaskIntoConstraints = NO;
-    [cell addSubview:text];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [cell addSubview:label];
+    cell.textField = label;
     [NSLayoutConstraint activateConstraints:@[
-        [text.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:row.match ? 24 : 12],
-        [text.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-12],
-        [text.topAnchor constraintEqualToAnchor:cell.topAnchor],
-        [text.bottomAnchor constraintEqualToAnchor:cell.bottomAnchor],
+        [label.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:row.match ? 24 : 12],
+        [label.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-12],
+        [label.topAnchor constraintEqualToAnchor:cell.topAnchor constant:6],
+        [label.bottomAnchor constraintEqualToAnchor:cell.bottomAnchor constant:-6],
     ]];
     return cell;
 }
@@ -130,8 +144,8 @@
     self.openResult(row.group.note, row.match);
 }
 
-- (void)openClickedResult:(NSButton *)sender {
-    [self openResultAtIndex:sender.tag];
+- (void)openClickedResult:(NSTableView *)sender {
+    [self openResultAtIndex:sender.clickedRow];
 }
 
 - (void)openSelectedResult {

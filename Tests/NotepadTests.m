@@ -4,6 +4,7 @@
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
 #import "NoteSearch.h"
+#import "NoteSearchResults.h"
 #import "NotepadSettings.h"
 #import "SessionStore.h"
 #import "TabStrip.h"
@@ -42,6 +43,10 @@ static void Expect(BOOL condition, NSString *message) {
 @interface NPSettingsViewController (TabSidebarTests)
 @property (nonatomic, readonly) NSPopUpButton *categoryPicker;
 @property (nonatomic, readonly) NSTableView *categoryList;
+@end
+
+@interface NPNoteSearchResults (ResultTests)
+@property (nonatomic, readonly) NSTableView *table;
 @end
 
 @interface NPTabStrip (TabReorderingTests)
@@ -935,11 +940,14 @@ static void TestNoteSearch(void) {
     NPNoteSearchGroup *titleGroup = groups[0];
     NPNoteSearchGroup *bodyGroup = groups[1];
     NPNoteSearchGroup *bothGroup = groups[2];
-    Expect(titleGroup.titleMatched && [titleGroup.title isEqualToString:@"Invoice checklist.md"] && !titleGroup.matches.count,
+    Expect(titleGroup.titleMatched && [titleGroup.title isEqualToString:@"Invoice checklist.md"] &&
+           NSEqualRanges(titleGroup.titleMatchRange, NSMakeRange(0, 6)) && !titleGroup.matches.count,
            @"A saved file name can match even when its body does not.");
-    Expect(!bodyGroup.titleMatched && [bodyGroup.title isEqualToString:@"Accounts.txt"] && bodyGroup.matches.count == 3,
+    Expect(!bodyGroup.titleMatched && bodyGroup.titleMatchRange.location == NSNotFound &&
+           [bodyGroup.title isEqualToString:@"Accounts.txt"] && bodyGroup.matches.count == 3,
            @"One group contains every body occurrence while identifying the note by its title.");
-    Expect(bothGroup.titleMatched && [bothGroup.title isEqualToString:@"Invoice archive"] && bothGroup.matches.count == 2,
+    Expect(bothGroup.titleMatched && [bothGroup.title isEqualToString:@"Invoice archive"] &&
+           NSEqualRanges(bothGroup.titleMatchRange, NSMakeRange(0, 6)) && bothGroup.matches.count == 2,
            @"The first nonempty draft line supplies the title, and its body occurrences are still searchable.");
     NSArray<NSString *> *matchedText = @[@"invoic", @"INVOIC", @"InVoIc"];
     for (NSUInteger index = 0; index < matchedText.count; index++) {
@@ -947,13 +955,40 @@ static void TestNoteSearch(void) {
         NSString *text = matchedText[index];
         Expect(NSEqualRanges(match.range, [bodyOnly.text rangeOfString:text]),
                @"Partial matches keep their exact UTF-16 range after emoji and combining characters.");
-        Expect([match.excerpt containsString:text] &&
+        Expect(match.excerptMatchRange.location != NSNotFound && NSMaxRange(match.excerptMatchRange) <= match.excerpt.length &&
+               [[match.excerpt substringWithRange:match.excerptMatchRange] isEqualToString:text] &&
                [match.excerpt rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound,
-               @"Each excerpt contains its match on one line.");
+               @"Each one-line excerpt has a range for its exact, case-preserving highlight.");
     }
     NSArray<NPNoteSearchMatch *> *phraseMatches = NPSearchNotes(@[bodyOnly], @"UNPAID INVOICE").firstObject.matches;
     Expect(phraseMatches.count == 1 && NSEqualRanges(phraseMatches.firstObject.range, [bodyOnly.text rangeOfString:@"Unpaid InVoIcE"]),
            @"A phrase matches and selects its full range, including the space between words.");
+
+    NPNote *sentences = [NPNote new];
+    sentences.text = @"Budget draft\nPrior sentence. One invoice and another invoice! Next sentence.";
+    NSArray<NPNoteSearchMatch *> *sentenceMatches = NPSearchNotes(@[sentences], @"invoice").firstObject.matches;
+    NSString *sentence = @"One invoice and another invoice!";
+    Expect(sentenceMatches.count == 2 && [sentenceMatches[0].excerpt isEqualToString:sentence] &&
+           [sentenceMatches[1].excerpt isEqualToString:sentence],
+           @"Both occurrences use the containing sentence without the surrounding sentences.");
+    Expect(NSEqualRanges(sentenceMatches[0].excerptMatchRange, [sentence rangeOfString:@"invoice"]) &&
+           NSEqualRanges(sentenceMatches[1].excerptMatchRange, [sentence rangeOfString:@"invoice" options:NSBackwardsSearch]) &&
+           NSEqualRanges(sentenceMatches[0].range, [sentences.text rangeOfString:@"invoice"]) &&
+           NSEqualRanges(sentenceMatches[1].range, [sentences.text rangeOfString:@"invoice" options:NSBackwardsSearch]),
+           @"Repeats in one sentence have distinct highlights and distinct jump destinations.");
+
+    NPNoteSearchMatch *accent = NPSearchNotes(@[bodyOnly], @"CAFÉ").firstObject.matches.firstObject;
+    Expect(accent && NSEqualRanges(accent.range, [bodyOnly.text rangeOfString:@"Cafe\u0301"]) &&
+           accent.excerptMatchRange.location != NSNotFound && NSMaxRange(accent.excerptMatchRange) <= accent.excerpt.length &&
+           [[accent.excerpt substringWithRange:accent.excerptMatchRange] isEqualToString:@"Cafe\u0301"],
+           @"A composed query matches decomposed text and highlights the original UTF-16 sequence.");
+
+    NPNoteSearchMatch *multiline = NPSearchNotes(@[bodyOnly], @"INVOICE\nUnpaid").firstObject.matches.firstObject;
+    Expect(multiline && NSEqualRanges(multiline.range, [bodyOnly.text rangeOfString:@"INVOICE\nUnpaid"]) &&
+           multiline.excerptMatchRange.location != NSNotFound &&
+           NSMaxRange(multiline.excerptMatchRange) <= multiline.excerpt.length &&
+           [[multiline.excerpt substringWithRange:multiline.excerptMatchRange] isEqualToString:@"INVOICE Unpaid"],
+           @"A multiline phrase keeps the source range and a one-line highlight.");
 
     NPNote *overlap = [NPNote new];
     overlap.text = @"banana";
@@ -981,14 +1016,104 @@ static void TestNoteSearch(void) {
     NPNote *longNote = [NPNote new];
     NSString *padding = [@"" stringByPaddingToLength:300 withString:@"x" startingAtIndex:0];
     longNote.text = [NSString stringWithFormat:@"%@ before marker after %@", padding, padding];
-    NSString *excerpt = NPSearchNotes(@[longNote], @"marker").firstObject.matches.firstObject.excerpt;
-    Expect(excerpt.length < 140 && [excerpt containsString:@"before marker after"],
-           @"Long notes produce short excerpts with context on both sides of the match.");
+    NPNoteSearchMatch *trimmed = NPSearchNotes(@[longNote], @"marker").firstObject.matches.firstObject;
+    Expect(trimmed.excerpt.length < 140 && [trimmed.excerpt containsString:@"before marker after"] &&
+           [trimmed.excerpt hasPrefix:@"…"] && [trimmed.excerpt hasSuffix:@"…"] &&
+           trimmed.excerptMatchRange.location != NSNotFound && NSMaxRange(trimmed.excerptMatchRange) <= trimmed.excerpt.length &&
+           [[trimmed.excerpt substringWithRange:trimmed.excerptMatchRange] isEqualToString:@"marker"],
+           @"Truncated sentences keep surrounding context and map the highlight past the ellipsis.");
     NPNote *empty = [NPNote new];
     NPNoteSearchGroup *untitled = NPSearchNotes(@[empty], @"untit").firstObject;
     Expect([NPNoteTitle(empty) isEqualToString:@"Untitled"] && untitled.titleMatched && !untitled.matches.count,
            @"Untitled notes can be found by the title shown in the tab.");
     puts("PASS note search");
+}
+
+static void TestNoteSearchResults(void) {
+    NPNote *file = [NPNote new];
+    file.filePath = @"/tmp/Invoice register.txt";
+    file.text = @"Quarterly totals.";
+    NPNote *draft = [NPNote new];
+    draft.text = @"Draft\nOne invoice and a second invoice. One more invoice in another sentence. Last invoice.";
+    NSArray<NPNoteSearchGroup *> *groups = NPSearchNotes(@[file, draft], @"invoice");
+
+    __block NPNote *openedNote;
+    __block NPNoteSearchMatch *openedMatch;
+    NPNoteSearchResults *results = [[NPNoteSearchResults alloc] initWithOpenResult:^(NPNote *note, NPNoteSearchMatch *match) {
+        openedNote = note;
+        openedMatch = match;
+    }];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 330, 86)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentViewController = results;
+    [window setContentSize:NSMakeSize(330, 86)];
+    [results showGroups:groups];
+    [window.contentView layoutSubtreeIfNeeded];
+
+    NSTableView *table = results.table;
+    NSTableColumn *column = table.tableColumns.firstObject;
+    NSTableCellView *titleCell = (NSTableCellView *)[table.delegate tableView:table viewForTableColumn:column row:0];
+    NSAttributedString *title = titleCell.textField.attributedStringValue;
+    Expect([title.string isEqualToString:@"Invoice register.txt"] &&
+           [title attribute:NSBackgroundColorAttributeName atIndex:0 effectiveRange:NULL],
+           @"The matching filename is displayed with a highlighted title match.");
+
+    for (NSUInteger index = 0; index < 2; index++) {
+        NSTableCellView *cell = (NSTableCellView *)[table.delegate tableView:table viewForTableColumn:column row:2 + index];
+        NSAttributedString *excerpt = cell.textField.attributedStringValue;
+        NPNoteSearchMatch *match = groups[1].matches[index];
+        NSRange highlight = NSMakeRange(NSNotFound, 0);
+        Expect([excerpt.string isEqualToString:match.excerpt] &&
+               [excerpt attribute:NSBackgroundColorAttributeName atIndex:match.excerptMatchRange.location effectiveRange:&highlight] &&
+               NSEqualRanges(highlight, match.excerptMatchRange) &&
+               ![excerpt attribute:NSBackgroundColorAttributeName
+                            atIndex:groups[1].matches[1 - index].excerptMatchRange.location effectiveRange:NULL],
+               @"Each repeated result highlights only the occurrence it opens.");
+    }
+
+    [results openSelectedResult];
+    Expect(openedNote == file && openedMatch == nil, @"Return falls back to the first selectable result.");
+    [results moveSelectionBy:1];
+    Expect(table.selectedRow == 2, @"Down skips the nonmatching note heading.");
+    [results moveSelectionBy:1];
+    [results openSelectedResult];
+    Expect(table.selectedRow == 3 && openedNote == draft && openedMatch == groups[1].matches[1],
+           @"The next match in the same sentence opens its own editor occurrence.");
+    [results moveSelectionBy:-1];
+    [results moveSelectionBy:-1];
+    Expect(table.selectedRow == 0, @"Up also skips the nonmatching note heading.");
+
+    [results showGroups:groups];
+    [results moveSelectionBy:-1];
+    NSScrollView *scroll = table.enclosingScrollView;
+    NSRect selectedFrame = [table rectOfRow:table.selectedRow];
+    Expect(table.selectedRow == 5 && NSMinY(scroll.documentVisibleRect) > 0 &&
+           NSIntersectsRect(scroll.documentVisibleRect, selectedFrame),
+           @"Arrow navigation scrolls the selected result into view.");
+
+    NPNote *longDraft = [NPNote new];
+    longDraft.text = @"Draft\nThe invoice includes the cost of repairs and the cost of restoring the items, plus a long and very useful set of notes.";
+    [results showGroups:NPSearchNotes(@[longDraft], @"invoice")];
+    [window setContentSize:NSMakeSize(280, 140)];
+    [window.contentView layoutSubtreeIfNeeded];
+    [results moveSelectionBy:1];
+    NSTableCellView *wrapped = [table viewAtColumn:0 row:1 makeIfNecessary:YES];
+    [wrapped layoutSubtreeIfNeeded];
+    NSTextField *label = wrapped.textField;
+    CGFloat labelWidth = NSWidth(label.bounds);
+    NSSize needed = [label.cell cellSizeForBounds:NSMakeRect(0, 0, labelWidth, 1000)];
+    Expect(labelWidth >= NSWidth(table.bounds) - 40 && needed.height > 20 && NSHeight(label.bounds) + 1 >= needed.height,
+           @"A long sentence uses the narrow results width and wraps without clipping.");
+
+    openedNote = nil;
+    [results showGroups:@[]];
+    [results moveSelectionBy:1];
+    [results openSelectedResult];
+    Expect(table.selectedRow == -1 && !openedNote, @"Empty results cannot be selected or opened.");
+    [window close];
+    puts("PASS note search results");
 }
 
 static NSFont *FontForWord(NPLiveEditor *editor, NSString *word) {
@@ -2194,6 +2319,7 @@ int main(void) {
 
         TestSettingsDefaults();
         TestNoteSearch();
+        TestNoteSearchResults();
         TestKanbanSetting();
         TestCustomThemeSettings();
         TestCustomThemeContrast();

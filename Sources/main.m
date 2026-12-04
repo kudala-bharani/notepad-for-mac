@@ -145,6 +145,7 @@ static NSDate *FileModificationDate(NSURL *url) {
 @property (nonatomic) BOOL searchAcrossNotes;
 @property (nonatomic, strong) NSMenuItem *noteSearchMenuItem;
 @property (nonatomic, strong) NPNoteSearchResults *noteSearchResults;
+@property (nonatomic, copy) NSString *displayedNoteSearchQuery;
 @property (nonatomic, strong) NSLayoutConstraint *noteSearchHeight;
 @property (nonatomic, strong) id noteSearchClickMonitor;
 @property (nonatomic) BOOL spellCheckingEnabled;
@@ -1142,12 +1143,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)submitNoteSearch:(NSSearchField *)sender {
-    [self updateNoteSearch];
-    if (self.noteSearchResults.view.superview) [self.noteSearchResults openSelectedResult];
+    if (![self.displayedNoteSearchQuery isEqualToString:[self noteSearchQuery]]) [self updateNoteSearch];
+    [self.noteSearchResults openSelectedResult];
 }
 
 - (NSString *)noteSearchQuery {
-    return [self.tabStrip.searchField.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSSearchField *field = self.tabStrip.searchField;
+    NSString *value = field.currentEditor.string ?: field.stringValue;
+    return [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
 - (void)updateNoteSearch {
@@ -1173,6 +1176,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     } else {
         groups = NPSearchNotes(self.session.notes, query);
     }
+    self.displayedNoteSearchQuery = query;
     [self.noteSearchResults showGroups:groups];
     if (!self.noteSearchResults.view.superview) [self showNoteSearchBelowField:field];
     self.noteSearchHeight.constant = self.noteSearchResults.preferredContentSize.height;
@@ -1220,12 +1224,13 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     [self.noteSearchResults.view removeFromSuperview];
     self.noteSearchResults = nil;
+    self.displayedNoteSearchQuery = nil;
     self.noteSearchHeight = nil;
 }
 
 - (void)openNoteSearchResult:(NPNote *)note match:(NPNoteSearchMatch *)match {
     if (!self.searchAcrossNotes || ![self.session.notes containsObject:note]) return;
-    NSString *query = [self noteSearchQuery];
+    NSString *query = self.displayedNoteSearchQuery;
     [self selectNote:note];
     if (!match || !query.length) return;
     NPLiveEditor *editor = [self activeEditor];
@@ -1236,6 +1241,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (!NSEqualRanges(current, range)) return;
     [editor setSelectedRange:range];
     [editor scrollRangeToVisible:range];
+    [editor showFindIndicatorForRange:range];
 }
 
 - (void)formatBlock:(NSMenuItem *)sender {
