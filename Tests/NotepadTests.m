@@ -1502,23 +1502,36 @@ static void TestTabSidebarSettings(void) {
            [reopened boolForKey:NPDragToReorderTabsDefaultsKey],
            @"Sidebar mode disables top bar controls while keeping their preferences.");
     [window.contentView layoutSubtreeIfNeeded];
-    Expect(!category.hidden && categoryList.hiddenOrHasHiddenAncestor,
-           @"Wide Settings uses its category picker beside the tab sidebar.");
+    [window setContentSize:NSMakeSize(723, 480)];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(category.hidden && !categoryList.hiddenOrHasHiddenAncestor &&
+           categoryList.selectedRow == tabsCategory && window.firstResponder == categoryList,
+           @"Settings keeps its sidebar, selection, and keyboard focus beside the note sidebar when there is room.");
+
+    [window setContentSize:NSMakeSize(480, 480)];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(!category.hidden && categoryList.hiddenOrHasHiddenAncestor &&
+           category.indexOfSelectedItem == tabsCategory && window.firstResponder == category,
+           @"Narrow Settings moves its selection and keyboard focus to the picker.");
     // AppKit constrains the alignment rect, which can exclude the native bezel insets.
     NSRect pickerAlignmentRect = [category alignmentRectForFrame:category.frame];
     CGFloat pickerWidth = NSWidth(pickerAlignmentRect);
     CGFloat pickerCenterOffset = fabs(NSMidX(pickerAlignmentRect) - NSMidX(category.superview.bounds));
     Expect(pickerWidth > 0 && pickerWidth <= 552.5 && pickerCenterOffset < 1,
-           [NSString stringWithFormat:@"Wide Settings keeps its category picker centered and within the content width (width %.1f, offset %.1f).",
+           [NSString stringWithFormat:@"Narrow Settings centers the picker within the content (width %.1f, offset %.1f).",
             pickerWidth, pickerCenterOffset]);
-    Expect(category.indexOfSelectedItem == tabsCategory && window.firstResponder == category,
-           @"The category and keyboard focus follow the switch to the picker.");
     [category selectItemWithTitle:@"Appearance"];
     [category sendAction:category.action to:category.target];
     Expect(SettingsSwitchInView(settings.view, NPCustomThemeEnabledDefaultsKey) != nil,
-           @"The picker opens other Settings categories in sidebar mode.");
+           @"The compact picker opens other Settings categories beside the note sidebar.");
     [category selectItemAtIndex:tabsCategory];
     [category sendAction:category.action to:category.target];
+
+    [window setContentSize:NSMakeSize(723, 480)];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(category.hidden && !categoryList.hiddenOrHasHiddenAncestor &&
+           categoryList.selectedRow == tabsCategory && window.firstResponder == categoryList,
+           @"Widening Settings restores its category sidebar and focus with the note sidebar still enabled.");
 
     sidebarSwitch.state = NSControlStateValueOff;
     [sidebarSwitch sendAction:sidebarSwitch.action to:sidebarSwitch.target];
@@ -1703,12 +1716,20 @@ static void TestSettingsSearch(void) {
            @"A breadcrumb in the current section scrolls to and highlights its setting control.");
 
     [defaults setBool:YES forKey:NPShowTabsInSidebarDefaultsKey];
-    [window setContentSize:NSMakeSize(900, 480)];
+    [window setContentSize:NSMakeSize(723, 480)];
     [settings refreshWithWordWrap:NO];
     [window.contentView layoutSubtreeIfNeeded];
+    [settings focusSearch];
     TypeSettingsQuery(search, @"spell");
-    Expect(!search.hiddenOrHasHiddenAncestor && !picker.hidden && SettingsBreadcrumbInView(settings.view, @"Editing › Writing"),
-           @"Search remains available in wide windows with the note tab sidebar enabled.");
+    editor = (NSTextView *)search.currentEditor;
+    Expect(!search.hiddenOrHasHiddenAncestor && picker.hidden && !settings.categoryList.hiddenOrHasHiddenAncestor &&
+           SettingsBreadcrumbInView(settings.view, @"Editing › Writing"),
+           @"Settings search and its category sidebar remain visible beside the note sidebar at a wide size.");
+    [window setContentSize:NSMakeSize(480, 480)];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(!picker.hidden && [search.stringValue isEqualToString:@"spell"] && window.firstResponder == editor &&
+           SettingsBreadcrumbInView(settings.view, @"Editing › Writing"),
+           @"Resizing to the compact layout preserves the active search, focus, and results.");
 
     [window close];
     [defaults removePersistentDomainForName:suite];
