@@ -89,8 +89,10 @@ Packaging uses Python 3 with pip to fetch the pinned layout tools into a tempora
 
 Notepad reads the HTTPS feed in [updates/appcast.xml](updates/appcast.xml). Sparkle verifies the DMG against the Ed25519 public key in `Resources/Info.plist` before opening the download. This works with the ad-hoc preview DMG. Keep the matching private key in the release Mac's Keychain under the Sparkle account `com.kudala.notepad`, with a secure backup kept outside the repository.
 
-1. Increase `CFBundleVersion` and give the release a new `CFBundleShortVersionString` so its DMG has a unique filename.
-2. Build and verify the disk image. Upload that exact file to a new GitHub release tagged at the build commit. In the GitHub release description, summarize what was added, changed, or fixed for this version. Sparkle shows the same Markdown in the update dialog.
+1. Increase `CFBundleVersion` and give the release a new `CFBundleShortVersionString` so its DMG has a unique filename. Write the release notes in `Resources/ReleaseNotes/<CFBundleVersion>.md` before building. Settings → What's New reads the notes bundled with the installed build.
+   - Use an optional short opening summary and group the highlights under `### Added`, `### Changed`, and `### Fixed` as appropriate.
+   - Format each highlight as `- **Title.** Detail.` When it refers to a setting, use the setting's exact name in bold so What's New can link to the control.
+2. Build and verify the disk image. Upload that exact file to a new GitHub release tagged at the build commit, passing the same Markdown file to `gh release create --notes-file` for the description.
 3. Generate the appcast from the verified disk image and GitHub release. Set the tag and disk image path to the values used in step 2. The example below stages an appcast for `v1.7.3-preview`.
 
     ```bash

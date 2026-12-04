@@ -1,5 +1,6 @@
 #import "NotepadSettings.h"
 #import "EditorTypography.h"
+#import "ReleaseNotes.h"
 #import "SettingsSearchField.h"
 #include <math.h>
 
@@ -410,15 +411,7 @@ static NSBox *SettingsCard(NSArray<NSView *> *rows) {
 @implementation NPSettingsGroup
 @end
 
-static NPSettingsGroup *SettingsGroup(NSString *title, NSString *symbol, NSArray<NPSettingsRow *> *rows) {
-    NSMutableArray<NSView *> *slots = [NSMutableArray arrayWithCapacity:rows.count];
-    for (NPSettingsRow *row in rows) {
-        NSView *slot = SettingsRowSlot(row);
-        row.home = slot;
-        [slots addObject:slot];
-    }
-    NSBox *card = SettingsCard(slots);
-
+static NSView *SettingsGroupCaption(NSString *title, NSString *symbol) {
     NSTextField *heading = [NSTextField labelWithString:title.uppercaseString];
     heading.attributedStringValue = [[NSAttributedString alloc] initWithString:title.uppercaseString attributes:@{
         NSFontAttributeName: [NSFont systemFontOfSize:10.5 weight:NSFontWeightSemibold],
@@ -432,6 +425,19 @@ static NPSettingsGroup *SettingsGroup(NSString *title, NSString *symbol, NSArray
     caption.alignment = NSLayoutAttributeCenterY;
     caption.edgeInsets = NSEdgeInsetsMake(0, 2, 0, 0);
     caption.spacing = 6;
+    return caption;
+}
+
+static NPSettingsGroup *SettingsGroup(NSString *title, NSString *symbol, NSArray<NPSettingsRow *> *rows) {
+    NSMutableArray<NSView *> *slots = [NSMutableArray arrayWithCapacity:rows.count];
+    for (NPSettingsRow *row in rows) {
+        NSView *slot = SettingsRowSlot(row);
+        row.home = slot;
+        [slots addObject:slot];
+    }
+    NSBox *card = SettingsCard(slots);
+
+    NSView *caption = SettingsGroupCaption(title, symbol);
     NPSettingsGroup *section = [NPSettingsGroup stackViewWithViews:@[caption, card]];
     section.title = title;
     section.symbol = symbol;
@@ -517,14 +523,21 @@ static NSScrollView *SettingsColumnScrollView(NSView *header, NSArray<NSView *> 
 @property (nonatomic, strong) NSScrollView *view;
 @property (nonatomic, copy) NSArray<NPSettingsGroup *> *groups;
 + (instancetype)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol groups:(NSArray<NPSettingsGroup *> *)groups;
++ (instancetype)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol content:(NSArray<NSView *> *)content;
 @end
 
 @implementation NPSettingsSection
 + (instancetype)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol groups:(NSArray<NPSettingsGroup *> *)groups {
+    NPSettingsSection *section = [self sectionWithTitle:title symbol:symbol content:groups];
+    section.groups = groups;
+    return section;
+}
+
++ (instancetype)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol content:(NSArray<NSView *> *)content {
     NPSettingsSection *section = [[self alloc] init];
     section.title = title;
     section.symbol = symbol;
-    section.groups = groups;
+    section.groups = @[];
     NSTextField *heading = [NSTextField labelWithString:title];
     heading.font = [NSFont systemFontOfSize:17 weight:NSFontWeightSemibold];
     heading.textColor = SettingsInkColor();
@@ -533,16 +546,17 @@ static NSScrollView *SettingsColumnScrollView(NSView *header, NSArray<NSView *> 
     NSStackView *header = [NSStackView stackViewWithViews:@[headerIcon, heading]];
     header.alignment = NSLayoutAttributeCenterY;
     header.spacing = 10;
-    section.view = SettingsColumnScrollView(header, groups);
+    section.view = SettingsColumnScrollView(header, content);
     return section;
 }
 @end
 
-@interface NPSettingsSearchButton : NSButton
+@interface NPSettingsRowLink : NSButton
 @property (nonatomic, strong) NPSettingsRow *settingRow;
+@property (nonatomic, weak) NPSettingsSection *section;
 @end
 
-@implementation NPSettingsSearchButton
+@implementation NPSettingsRowLink
 @end
 
 static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSettingsSection *section,
@@ -906,18 +920,18 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     [self updateSearchResults];
 }
 
-- (NSView *)searchGroup:(NPSettingsGroup *)group sectionIndex:(NSUInteger)index rows:(NSArray<NPSettingsRow *> *)rows {
-    NSString *breadcrumb = [NSString stringWithFormat:@"%@ › %@", self.sections[index].title, group.title];
+- (NSView *)searchGroup:(NPSettingsGroup *)group section:(NPSettingsSection *)section rows:(NSArray<NPSettingsRow *> *)rows {
+    NSString *breadcrumb = [NSString stringWithFormat:@"%@ › %@", section.title, group.title];
     NSImageSymbolConfiguration *style = [NSImageSymbolConfiguration configurationWithPointSize:10.5 weight:NSFontWeightMedium];
     NSImage *icon = [[NSImage imageWithSystemSymbolName:group.symbol accessibilityDescription:nil] imageWithSymbolConfiguration:style];
-    NPSettingsSearchButton *button = [NPSettingsSearchButton buttonWithTitle:@"" image:icon target:self action:@selector(openSearchResult:)];
+    NPSettingsRowLink *button = [NPSettingsRowLink buttonWithTitle:@"" image:icon target:self action:@selector(openSettingLink:)];
     button.bordered = NO;
     button.alignment = NSTextAlignmentLeft;
     button.contentTintColor = SettingsMutedColor();
     button.identifier = @"NotepadSettingsSearchBreadcrumb";
     button.accessibilityLabel = breadcrumb;
     button.toolTip = [NSString stringWithFormat:@"Open %@", breadcrumb];
-    button.tag = (NSInteger)index;
+    button.section = section;
     button.settingRow = rows.firstObject;
     NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:breadcrumb.uppercaseString attributes:@{
         NSFontAttributeName: [NSFont systemFontOfSize:10.5 weight:NSFontWeightSemibold],
@@ -997,7 +1011,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
                 if (SettingsRowMatches(row, group, section, words)) [matches addObject:row];
             }
             if (!matches.count) continue;
-            [groups addObject:[self searchGroup:group sectionIndex:index rows:matches]];
+            [groups addObject:[self searchGroup:group section:section rows:matches]];
             [shownRows addObjectsFromArray:matches];
             count += matches.count;
         }
@@ -1016,9 +1030,10 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     [self showSearchCounts:counts];
 }
 
-- (void)openSearchResult:(NPSettingsSearchButton *)sender {
-    NSInteger index = sender.tag;
+- (void)openSettingLink:(NPSettingsRowLink *)sender {
+    NSUInteger index = [self.sections indexOfObjectIdenticalTo:sender.section];
     NPSettingsRow *row = sender.settingRow;
+    if (index == NSNotFound || !row) return;
     [self focusSelectedCategory];
     [self.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
     [self showSectionAtIndex:index];
@@ -1049,6 +1064,114 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     return control;
 }
 
+static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weight, NSColor *color) {
+    NSTextField *label = [NSTextField wrappingLabelWithString:text];
+    label.font = [NSFont systemFontOfSize:size weight:weight];
+    label.textColor = color;
+    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    return label;
+}
+
+- (NSView *)releaseHighlight:(NPReleaseHighlight *)highlight inSettings:(NSArray<NPSettingsSection *> *)sections {
+    NSTextField *title = ReleaseLabel(highlight.title, 13, NSFontWeightSemibold, SettingsInkColor());
+    NSMutableArray<NSView *> *items = [NSMutableArray arrayWithObject:title];
+    if (highlight.detail.length) {
+        [items addObject:ReleaseLabel(highlight.detail, 12, NSFontWeightRegular, SettingsMutedColor())];
+    }
+    for (NPSettingsSection *section in sections) {
+        for (NPSettingsGroup *group in section.groups) {
+            for (NPSettingsRow *row in group.rows) {
+                if (![highlight.settingNames containsObject:row.settingTitle]) continue;
+                NSString *name = [NSString stringWithFormat:@"Open %@ in Settings", row.settingTitle];
+                NPSettingsRowLink *link = [NPSettingsRowLink buttonWithTitle:row.settingTitle
+                    target:self action:@selector(openSettingLink:)];
+                link.identifier = @"NotepadReleaseSettingLink";
+                link.accessibilityLabel = name;
+                link.toolTip = name;
+                link.bezelStyle = NSBezelStyleInline;
+                link.controlSize = NSControlSizeSmall;
+                link.cell.lineBreakMode = NSLineBreakByTruncatingTail;
+                link.section = section;
+                link.settingRow = row;
+                [link setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                               forOrientation:NSLayoutConstraintOrientationHorizontal];
+                [items addObject:link];
+            }
+        }
+    }
+
+    NSStackView *column = [NSStackView stackViewWithViews:items];
+    column.orientation = NSUserInterfaceLayoutOrientationVertical;
+    column.alignment = NSLayoutAttributeLeading;
+    column.spacing = 4;
+    column.edgeInsets = NSEdgeInsetsMake(10, 14, 10, 14);
+    for (NSView *view in items) {
+        if ([view isKindOfClass:NSButton.class]) {
+            [view.widthAnchor constraintLessThanOrEqualToAnchor:column.widthAnchor constant:-28].active = YES;
+        } else {
+            [view.widthAnchor constraintEqualToAnchor:column.widthAnchor constant:-28].active = YES;
+        }
+    }
+    return column;
+}
+
+- (NPSettingsSection *)whatsNewSectionForSettings:(NSArray<NPSettingsSection *> *)sections {
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSString *version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    NSString *versionTitle = version.length ? [@"Notepad " stringByAppendingString:version] : @"Notepad";
+    NPReleaseNotes *notes = [NPReleaseNotes notesInBundle:bundle];
+    NSString *summary = notes.summary;
+    if (!summary.length) {
+        NSUInteger count = 0;
+        for (NPReleaseNotesSection *section in notes.sections) count += section.highlights.count;
+        if (!notes) summary = @"Release notes are unavailable for this build.";
+        else if (count == 1) summary = @"1 release highlight";
+        else summary = [NSString stringWithFormat:@"%lu release highlights", (unsigned long)count];
+    }
+
+    NSTextField *versionLabel = ReleaseLabel(versionTitle, 14, NSFontWeightSemibold, SettingsInkColor());
+    versionLabel.identifier = @"NotepadInstalledVersion";
+    NSTextField *summaryLabel = ReleaseLabel(summary, 12, NSFontWeightRegular, SettingsMutedColor());
+    NSStackView *intro = [NSStackView stackViewWithViews:@[versionLabel, summaryLabel]];
+    intro.orientation = NSUserInterfaceLayoutOrientationVertical;
+    intro.alignment = NSLayoutAttributeLeading;
+    intro.spacing = 4;
+    [versionLabel.widthAnchor constraintEqualToAnchor:intro.widthAnchor].active = YES;
+    [summaryLabel.widthAnchor constraintEqualToAnchor:intro.widthAnchor].active = YES;
+    NSMutableArray<NSView *> *content = [NSMutableArray arrayWithObject:intro];
+
+    for (NPReleaseNotesSection *section in notes.sections) {
+        NSMutableArray<NSView *> *rows = [NSMutableArray arrayWithCapacity:section.highlights.count];
+        for (NPReleaseHighlight *highlight in section.highlights) {
+            [rows addObject:[self releaseHighlight:highlight inSettings:sections]];
+        }
+        NSBox *card = SettingsCard(rows);
+        NSView *caption = SettingsGroupCaption(section.title, @"list.bullet");
+        NSStackView *group = [NSStackView stackViewWithViews:@[caption, card]];
+        group.orientation = NSUserInterfaceLayoutOrientationVertical;
+        group.alignment = NSLayoutAttributeLeading;
+        group.spacing = 8;
+        [card.widthAnchor constraintEqualToAnchor:group.widthAnchor].active = YES;
+        [content addObject:group];
+    }
+    NSButton *history = [NSButton buttonWithTitle:@"View release history"
+        target:self action:@selector(openReleaseHistory:)];
+    history.identifier = @"NotepadReleaseHistory";
+    history.bezelStyle = NSBezelStyleInline;
+    NSStackView *footer = [NSStackView stackViewWithViews:@[history]];
+    [history.leadingAnchor constraintEqualToAnchor:footer.leadingAnchor].active = YES;
+    [content addObject:footer];
+
+    NPSettingsSection *page = [NPSettingsSection sectionWithTitle:@"What’s New" symbol:@"sparkles" content:content];
+    page.view.identifier = @"NotepadWhatsNew";
+    return page;
+}
+
+- (void)openReleaseHistory:(id)sender {
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/kudala-bharani/notepad-for-mac/releases"]];
+}
+
 - (NSArray<NPSettingsSection *> *)buildSections {
     NPSettingsToggle *markdown = [self switchWithKey:NPMarkdownDefaultsKey];
     NPSettingsToggle *checkboxes = [self switchWithKey:NPCheckboxesDefaultsKey];
@@ -1076,7 +1199,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
 
-    return @[
+    NSMutableArray<NPSettingsSection *> *sections = [@[
         [NPSettingsSection sectionWithTitle:@"Editing" symbol:@"square.and.pencil" groups:@[
             SettingsGroup(@"Writing", @"text.alignleft", @[
                 SettingsRow(@"text.alignleft", @"Markdown formatting", @"Use headings, emphasis, and lists in your notes.", markdown),
@@ -1116,7 +1239,9 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
                             @"Look for new versions when Notepad opens and while it runs.", self.automaticUpdateChecksSwitch),
             ]),
         ]],
-    ];
+    ] mutableCopy];
+    [sections insertObject:[self whatsNewSectionForSettings:sections] atIndex:1];
+    return sections;
 }
 
 - (NSArray<NPSettingsRow *> *)appearanceRows {
