@@ -175,7 +175,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPCheckboxesDefaultsKey: @NO,
         NPSortCompletedDefaultsKey: @NO,
         NPReorderChecklistItemsDefaultsKey: @NO,
-        NPRestoreTabsDefaultsKey: @NO,
+        NPRestoreTabsDefaultsKey: @YES,
         NPAlwaysShowTabsDefaultsKey: @NO,
         NPShowTabsInSidebarDefaultsKey: @NO,
         NPDragToReorderTabsDefaultsKey: @NO,

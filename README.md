@@ -14,7 +14,7 @@ This started as something I built for myself. I’m sharing it for anyone who wa
 
 ## Settings and writing
 
-Notepad starts as a plain-text editor with the system appearance. Open or save `.txt` and Markdown files, keep notes in tabs, and use Find and Undo within each note. Choose **Notepad → Settings…** or press **⌘,** to open Settings in a tab. The optional tools below start off on a fresh install.
+Notepad starts as a plain-text editor with the system appearance. Open or save `.txt` and Markdown files, keep notes in tabs, and use Find and Undo within each note. Choose **Notepad → Settings…** or press **⌘,** to open Settings in a tab. Optional editing tools start off on a fresh install.
 
 Use **Find a setting** to search across Settings sections. Change a setting directly in the results or click its section and group heading to jump to it. In Settings, **⌘F** focuses search, and Escape clears the query.
 
@@ -40,7 +40,7 @@ Use **Add Card** to write a plain-text card in any column. Drag a card to reorde
 
 - **Show tabs in a sidebar** lists tabs on the left. The top tab bar shrinks tabs as space runs out. Use **All Tabs** to find a tab when the bar fills up.
 - **Always show the tab bar** keeps the top bar visible even with a single note. With **Drag to reorder tabs** enabled, hold a tab's title for about half a second, then drag it. Nearby tabs slide aside, and Notepad saves the new order with your drafts. Both settings are available in the top tab bar layout.
-- **Restore tabs and drafts on launch** reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
+- **Restore tabs and drafts on launch** is on by default and reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
 - **Search across notes** adds a search field to the tab bar or sidebar. Press **⇧⌘F** to focus it, then choose a matching title or excerpt to jump to the note. **⌘F** finds text in the current note.
 
 ### Appearance

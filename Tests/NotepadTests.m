@@ -883,10 +883,11 @@ static void TestMarkdownAndSnapshots(void) {
 }
 
 static void TestSettingsDefaults(void) {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+    NSString *suite = [@"org.example.notepad.defaults-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NPRegisterSettingsDefaults(defaults);
     Expect(![defaults boolForKey:NPMarkdownDefaultsKey] && ![defaults boolForKey:NPCheckboxesDefaultsKey] &&
-           ![defaults boolForKey:NPSortCompletedDefaultsKey] && ![defaults boolForKey:NPRestoreTabsDefaultsKey] &&
+           ![defaults boolForKey:NPSortCompletedDefaultsKey] &&
            ![defaults boolForKey:NPAlwaysShowTabsDefaultsKey] && ![defaults boolForKey:NPSpellCheckDefaultsKey] &&
            [[defaults objectForKey:NPReorderChecklistItemsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
@@ -898,6 +899,18 @@ static void TestSettingsDefaults(void) {
     Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
            [defaults integerForKey:NPFontDefaultsKey] == NPFontSystem, @"Appearance defaults to the system.");
     Expect(![NPSession new].wrapsLines, @"Word wrap is off for a new session.");
+    Expect([defaults boolForKey:NPRestoreTabsDefaultsKey] &&
+           ![defaults persistentDomainForName:suite][NPRestoreTabsDefaultsKey],
+           @"Automatic tab restore is on when there is no saved preference.");
+
+    [defaults setBool:NO forKey:NPRestoreTabsDefaultsKey];
+    NSUserDefaults *reopened = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NPRegisterSettingsDefaults(reopened);
+    Expect(![reopened boolForKey:NPRestoreTabsDefaultsKey],
+           @"Registering the defaults on relaunch preserves an explicit opt-out.");
+    [reopened removePersistentDomainForName:suite];
+    Expect([reopened boolForKey:NPRestoreTabsDefaultsKey],
+           @"Removing the saved preference restores the default.");
     puts("PASS settings defaults");
 }
 
