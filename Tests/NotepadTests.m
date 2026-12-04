@@ -1554,22 +1554,41 @@ static void TestTabSidebarSettings(void) {
     puts("PASS tab sidebar settings");
 }
 
-static NSButton *SettingsResultInView(NSView *view, NSString *title) {
+static NSButton *SettingsBreadcrumbInView(NSView *view, NSString *path) {
     if (view.hiddenOrHasHiddenAncestor) return nil;
-    if ([view isKindOfClass:NSButton.class] && [((NSButton *)view).title isEqualToString:title]) {
+    if ([view isKindOfClass:NSButton.class] && [view.identifier isEqualToString:@"NotepadSettingsSearchBreadcrumb"] &&
+        [view.accessibilityLabel isEqualToString:path]) {
         return (NSButton *)view;
     }
     for (NSView *subview in view.subviews) {
-        NSButton *result = SettingsResultInView(subview, title);
-        if (result) return result;
+        NSButton *breadcrumb = SettingsBreadcrumbInView(subview, path);
+        if (breadcrumb) return breadcrumb;
     }
     return nil;
 }
 
+static BOOL SettingsHasVisibleLabel(NSView *view, NSString *label) {
+    if (view.hiddenOrHasHiddenAncestor) return NO;
+    if ([view isKindOfClass:NSTextField.class] && [((NSTextField *)view).stringValue isEqualToString:label]) return YES;
+    for (NSView *subview in view.subviews) {
+        if (SettingsHasVisibleLabel(subview, label)) return YES;
+    }
+    return NO;
+}
+
 static void TypeSettingsQuery(NSSearchField *field, NSString *query) {
-    field.stringValue = query;
-    [field.delegate controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:field]];
+    NSTextView *editor = (NSTextView *)field.currentEditor;
+    if (editor) [editor insertText:query replacementRange:NSMakeRange(0, editor.string.length)];
+    else field.stringValue = query;
+    [field sendAction:field.action to:field.target];
     [field.window.contentView layoutSubtreeIfNeeded];
+}
+
+static BOOL SettingsHasHighlightedRow(NSView *control) {
+    for (NSView *view = control; view; view = view.superview) {
+        if ([view.identifier isEqualToString:@"NotepadSettingsHighlightedRow"]) return YES;
+    }
+    return NO;
 }
 
 static BOOL SettingsControlIsVisible(NSView *control) {
@@ -1595,62 +1614,100 @@ static void TestSettingsSearch(void) {
     [window.contentView layoutSubtreeIfNeeded];
 
     NSSearchField *search = (NSSearchField *)SettingsControlInView(settings.view, @"NotepadSettingsSearchField");
-    Expect([search isKindOfClass:NSSearchField.class] && !search.hiddenOrHasHiddenAncestor,
-           @"Wide Settings exposes a search field next to the category list.");
+    Expect([search isKindOfClass:NSSearchField.class] && !search.hiddenOrHasHiddenAncestor &&
+           fabs(NSHeight(search.bounds) - 28) < 0.5,
+           @"Wide Settings exposes a 28-point search field beside the category list.");
     NSPopUpButton *picker = settings.categoryPicker;
     NSInteger tabs = [picker indexOfItemWithTitle:@"Tabs & Drafts"];
     NSInteger editing = [picker indexOfItemWithTitle:@"Editing"];
+    NSButton *originalSpelling = SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey);
+    Expect(originalSpelling && !originalSpelling.hiddenOrHasHiddenAncestor, @"Editing starts with its spelling switch.");
     [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:tabs] byExtendingSelection:NO];
 
-    [window makeFirstResponder:search];
+    [settings focusSearch];
     NSTextView *editor = (NSTextView *)search.currentEditor;
-    Expect([editor isKindOfClass:NSTextView.class], @"The search field accepts keyboard focus.");
+    Expect([editor isKindOfClass:NSTextView.class] && window.firstResponder == editor,
+           @"The Settings search action focuses the field editor.");
     [editor insertText:@"  SpElL  " replacementRange:NSMakeRange(0, 0)];
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
     [window.contentView layoutSubtreeIfNeeded];
-    NSButton *spelling = SettingsResultInView(settings.view, @"Check spelling as you type");
-    Expect([spelling.accessibilityHelp isEqualToString:@"Editing"],
-           @"A partial, case-insensitive search finds the spelling setting in Editing.");
+    NSButton *spelling = SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey);
+    Expect(spelling == originalSpelling && !spelling.hiddenOrHasHiddenAncestor &&
+           SettingsBreadcrumbInView(settings.view, @"Editing › Writing") &&
+           SettingsHasVisibleLabel(settings.view, @"Settings matching “SpElL”"),
+           @"Live, case-insensitive matching presents the existing spelling control and its breadcrumb.");
     [editor doCommandBySelector:@selector(insertNewline:)];
+    Expect(picker.indexOfSelectedItem == tabs && search.stringValue.length > 0 &&
+           SettingsBreadcrumbInView(settings.view, @"Editing › Writing"),
+           @"Return refreshes the matching rows without leaving the results.");
+
+    TypeSettingsQuery(search, @"editing HINTS spell");
+    spelling = SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey);
+    NSButton *writing = SettingsBreadcrumbInView(settings.view, @"Editing › Writing");
+    NSView *unmatched = SettingsSwitchInView(settings.view, NPClickablePastedURLsDefaultsKey);
+    Expect(spelling == originalSpelling && !spelling.hiddenOrHasHiddenAncestor && writing &&
+           (!unmatched || unmatched.hiddenOrHasHiddenAncestor),
+           @"All words must match across the setting name, its description, and its section.");
+    spelling.state = NSControlStateValueOn;
+    [spelling sendAction:spelling.action to:spelling.target];
+    Expect([defaults boolForKey:NPSpellCheckDefaultsKey], @"The control in the results changes the real setting.");
+    [writing sendAction:writing.action to:writing.target];
     Expect(picker.indexOfSelectedItem == editing && settings.categoryList.selectedRow == editing &&
-           search.stringValue.length == 0 && SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey),
-           @"Opening a result switches to Editing, synchronizes its selectors, and clears search.");
+           search.stringValue.length == 0 && SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey) == originalSpelling &&
+           !originalSpelling.hiddenOrHasHiddenAncestor && originalSpelling.state == NSControlStateValueOn &&
+           SettingsHasHighlightedRow(originalSpelling),
+           @"The breadcrumb clears search and highlights the same control with its updated state in its original section.");
 
     TypeSettingsQuery(search, @"reorder");
-    NSButton *checklists = SettingsResultInView(settings.view, @"Drag to reorder checklist items");
-    NSButton *tabOrder = SettingsResultInView(settings.view, @"Drag to reorder tabs");
-    Expect([checklists.accessibilityHelp isEqualToString:@"Editing"] &&
-           [tabOrder.accessibilityHelp isEqualToString:@"Tabs & Drafts"],
-           @"Results show settings and their categories across more than one section.");
+    Expect(SettingsBreadcrumbInView(settings.view, @"Editing › Checklists") &&
+           SettingsBreadcrumbInView(settings.view, @"Tabs & Drafts › Window & startup"),
+           @"Results keep their original section and group across categories.");
     TypeSettingsQuery(search, @"no such notepad setting");
-    Expect(!SettingsResultInView(settings.view, @"Drag to reorder tabs"), @"A query with no matches clears prior results.");
+    Expect(SettingsHasVisibleLabel(settings.view, @"Settings matching “no such notepad setting”") &&
+           !SettingsBreadcrumbInView(settings.view, @"Tabs & Drafts › Window & startup"),
+           @"A query with no matches clears the previous result groups.");
     TypeSettingsQuery(search, @"");
     NSView *spellingControl = SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey);
     Expect(settings.categoryList.selectedRow == editing && !settings.categoryList.hiddenOrHasHiddenAncestor &&
-           spellingControl && !spellingControl.hiddenOrHasHiddenAncestor, @"Clearing restores the current settings section.");
+           spellingControl == originalSpelling && !spellingControl.hiddenOrHasHiddenAncestor,
+           @"Clearing restores the current Settings section and its original controls.");
+
+    [settings focusSearch];
+    TypeSettingsQuery(search, @"spelling");
+    editor = (NSTextView *)search.currentEditor;
+    [editor doCommandBySelector:@selector(cancelOperation:)];
+    Expect(search.stringValue.length == 0 && window.firstResponder == editor &&
+           !SettingsBreadcrumbInView(settings.view, @"Editing › Writing"),
+           @"Escape clears the query while keeping focus in the search field.");
+    [editor doCommandBySelector:@selector(cancelOperation:)];
+    Expect(window.firstResponder == settings.categoryList, @"Escape in an empty field returns focus to Settings navigation.");
 
     [window setContentSize:NSMakeSize(450, 280)];
     [window.contentView layoutSubtreeIfNeeded];
-    Expect(!search.hiddenOrHasHiddenAncestor && !picker.hidden && settings.categoryList.hiddenOrHasHiddenAncestor,
-           @"Narrow Settings keeps search visible next to its compact category picker.");
+    Expect(!search.hiddenOrHasHiddenAncestor && !picker.hidden && settings.categoryList.hiddenOrHasHiddenAncestor &&
+           fabs(NSHeight(search.bounds) - 28) < 0.5,
+           @"Narrow Settings keeps the same field height with its compact category picker.");
     [picker selectItemWithTitle:@"Appearance"];
     [picker sendAction:picker.action to:picker.target];
     [window.contentView layoutSubtreeIfNeeded];
     NSControl *slider = SettingsControlInView(settings.view, NPEditorTransparencyDefaultsKey);
     Expect(slider && !SettingsControlIsVisible(slider), @"The transparency slider begins below the compact viewport.");
     TypeSettingsQuery(search, @"transpar");
-    NSButton *transparency = SettingsResultInView(settings.view, @"Background transparency");
-    Expect([transparency.accessibilityHelp isEqualToString:@"Appearance"], @"Search finds the transparency setting in compact mode.");
+    NSButton *transparency = SettingsBreadcrumbInView(settings.view, @"Appearance › Editor Transparency");
+    Expect(transparency && SettingsControlInView(settings.view, NPEditorTransparencyDefaultsKey) == slider &&
+           !slider.hiddenOrHasHiddenAncestor, @"Search presents the live transparency slider in compact mode.");
     [transparency sendAction:transparency.action to:transparency.target];
     [window.contentView layoutSubtreeIfNeeded];
     Expect([picker.titleOfSelectedItem isEqualToString:@"Appearance"] && search.stringValue.length == 0 &&
-           SettingsControlIsVisible(slider), @"Selecting a result in the current section scrolls to its setting control.");
+           SettingsControlIsVisible(slider) && SettingsHasHighlightedRow(slider),
+           @"A breadcrumb in the current section scrolls to and highlights its setting control.");
 
     [defaults setBool:YES forKey:NPShowTabsInSidebarDefaultsKey];
     [window setContentSize:NSMakeSize(900, 480)];
     [settings refreshWithWordWrap:NO];
     [window.contentView layoutSubtreeIfNeeded];
     TypeSettingsQuery(search, @"spell");
-    Expect(!search.hiddenOrHasHiddenAncestor && !picker.hidden && SettingsResultInView(settings.view, @"Check spelling as you type"),
+    Expect(!search.hiddenOrHasHiddenAncestor && !picker.hidden && SettingsBreadcrumbInView(settings.view, @"Editing › Writing"),
            @"Search remains available in wide windows with the note tab sidebar enabled.");
 
     [window close];

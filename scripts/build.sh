@@ -93,12 +93,13 @@ sparkle_framework="${frameworks}/Sparkle.framework"
     "${compiler_flags[@]}" \
     "${project_directory}/Sources/main.m" "${project_directory}/Sources/SessionStore.m" \
     "${project_directory}/Sources/NotepadSettings.m" \
+    "${project_directory}/Sources/SettingsSearchField.m" \
     "${project_directory}/Sources/LiveEditor.m" "${project_directory}/Sources/LiveFormatting.m" \
     "${project_directory}/Sources/LiveMarkdown.m" "${project_directory}/Sources/EditorTypography.m" \
     "${project_directory}/Sources/TaskListEditing.m" "${project_directory}/Sources/TabStrip.m" \
     "${project_directory}/Sources/KanbanBoard.m" "${project_directory}/Sources/KanbanView.m" \
     "${project_directory}/Sources/NoteSearch.m" "${project_directory}/Sources/NoteSearchResults.m" \
-    -F "$frameworks" -framework AppKit -framework Foundation -framework Sparkle \
+    -F "$frameworks" -framework AppKit -framework Foundation -framework QuartzCore -framework Sparkle \
     -Wl,-rpath,@executable_path/../Frameworks \
     -o "${staged_app}/Contents/MacOS/Notepad"
 

@@ -284,7 +284,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [edit addItem:MenuItem(@"Select All", @selector(selectAll:), @"a", cmd, nil)];
     [edit addItem:NSMenuItem.separatorItem];
     NSMenu *find = Submenu(edit, @"Find");
-    NSMenuItem *showFind = MenuItem(@"Find…", @selector(findInCurrentNote:), @"f", cmd, self);
+    NSMenuItem *showFind = MenuItem(@"Find…", @selector(showFind:), @"f", cmd, self);
     showFind.tag = NSTextFinderActionShowFindInterface;
     [find addItem:showFind];
     NSMenuItem *nextFind = MenuItem(@"Find Next", @selector(performTextFinderAction:), @"g", cmd, nil);
@@ -364,7 +364,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         self.settingsTab.closeButton.identifier = @"NotepadCloseSettingsTabButton";
     }
     [self showUtilityView:self.settingsController.view sender:sender];
-    [self.settingsController focusSelectedCategory];
+    [self.settingsController focusSearch];
 }
 
 - (void)showUtilityView:(NSView *)view sender:(id)sender {
@@ -1094,7 +1094,18 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     return (NPLiveEditor *)self.editors[self.visibleNote.identifier].documentView;
 }
 
-- (void)findInCurrentNote:(NSMenuItem *)sender {
+- (BOOL)isShowingSettings {
+    if (!self.settingsController.isViewLoaded) return NO;
+    NSView *view = self.settingsController.view;
+    return view.window != nil && view.window == self.window &&
+           view.superview == self.editorHost && !view.hiddenOrHasHiddenAncestor;
+}
+
+- (void)showFind:(NSMenuItem *)sender {
+    if ([self isShowingSettings]) {
+        [self.settingsController focusSearch];
+        return;
+    }
     NPLiveEditor *editor = [self activeEditor];
     if (!editor) return;
     [self dismissNoteSearch];
@@ -1252,7 +1263,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (item.action == @selector(focusNoteSearch:)) return self.searchAcrossNotes && self.window != nil;
-    if (item.action == @selector(findInCurrentNote:)) return [self activeEditor] != nil;
+    if (item.action == @selector(showFind:)) return [self isShowingSettings] || [self activeEditor] != nil;
     if (item.action == @selector(restoreSavedTabs:)) return self.session.savedNotes.count > 0;
     if (item.action == @selector(reopenTab:)) return self.session.closedNotes.count > 0;
     if (item.action == @selector(nextTab:) || item.action == @selector(previousTab:)) {

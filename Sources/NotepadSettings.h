@@ -52,6 +52,7 @@ NSString * _Nullable NPPreferredEditorFontName(NSUserDefaults *defaults);
                  wordWrapChanged:(void (^)(BOOL))wordWrapChanged;
 - (void)bindAutomaticUpdateChecksToUpdater:(SPUUpdater *)updater;
 - (void)refreshWithWordWrap:(BOOL)wordWrap;
+- (void)focusSearch;
 - (void)focusSelectedCategory;
 @end
 

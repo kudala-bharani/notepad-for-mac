@@ -19,12 +19,13 @@ test_build_directory="${repository_directory}/build/tests"
     "${repository_directory}/Sources/LiveFormatting.m" \
     "${repository_directory}/Sources/LiveMarkdown.m" \
     "${repository_directory}/Sources/NotepadSettings.m" \
+    "${repository_directory}/Sources/SettingsSearchField.m" \
     "${repository_directory}/Sources/TabStrip.m" \
     "${repository_directory}/Sources/TaskListEditing.m" \
     "${repository_directory}/Sources/SessionStore.m" \
     "${repository_directory}/Sources/KanbanBoard.m" \
     "${repository_directory}/Sources/NoteSearch.m" \
-    -framework AppKit -framework Foundation \
+    -framework AppKit -framework Foundation -framework QuartzCore \
     -o "${test_build_directory}/NotepadTests"
 
 "${test_build_directory}/NotepadTests"
