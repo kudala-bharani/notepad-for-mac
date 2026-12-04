@@ -14,7 +14,7 @@ This started as something I built for myself. I’m sharing it for anyone who wa
 
 ## Settings and writing
 
-Notepad starts as a plain-text editor with the system appearance. Open or save `.txt` and Markdown files, keep notes in tabs, and use Find and Undo within each note. Choose **Notepad → Settings…** or press **⌘,** to open Settings in a tab. Optional editing tools start off on a fresh install.
+On a fresh install, Notepad opens a short overview of its features and where to find them. Choose **Start Writing** to open a blank note in the plain-text editor. Open or save `.txt` and Markdown files, keep notes in tabs, and use Find and Undo within each note. Choose **Notepad → Settings…** or press **⌘,** to open Settings in a tab. Optional editing tools start off on a fresh install.
 
 Use **Find a setting** to search across Settings sections. Change a setting directly in the results or click its section and group heading to jump to it. In Settings, **⌘F** focuses search, and Escape clears the query.
 

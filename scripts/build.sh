@@ -100,6 +100,7 @@ sparkle_framework="${frameworks}/Sparkle.framework"
     "${project_directory}/Sources/KanbanBoard.m" "${project_directory}/Sources/KanbanView.m" \
     "${project_directory}/Sources/NoteSearch.m" "${project_directory}/Sources/NoteSearchResults.m" \
     "${project_directory}/Sources/NoteSearchPopup.m" \
+    "${project_directory}/Sources/FeatureOverview.m" \
     -F "$frameworks" -framework AppKit -framework Foundation -framework QuartzCore -framework Sparkle \
     -Wl,-rpath,@executable_path/../Frameworks \
     -o "${staged_app}/Contents/MacOS/Notepad"

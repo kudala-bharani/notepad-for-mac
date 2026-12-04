@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #import "EditorTypography.h"
+#import "FeatureOverview.h"
 #import "KanbanBoard.h"
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
@@ -1380,6 +1381,86 @@ static NSButton *SettingsSwitchInView(NSView *view, NSString *key) {
     return [control isKindOfClass:NSButton.class] ? (NSButton *)control : nil;
 }
 
+static NSView *OverviewViewWithIdentifier(NSView *view, NSString *identifier) {
+    if ([view.identifier isEqualToString:identifier]) return view;
+    for (NSView *subview in view.subviews) {
+        NSView *match = OverviewViewWithIdentifier(subview, identifier);
+        if (match) return match;
+    }
+    return nil;
+}
+
+static BOOL OverviewContainsText(NSView *view, NSString *text) {
+    if ([view isKindOfClass:NSTextField.class] && [((NSTextField *)view).stringValue containsString:text]) return YES;
+    for (NSView *subview in view.subviews) {
+        if (OverviewContainsText(subview, text)) return YES;
+    }
+    return NO;
+}
+
+static void TestFeatureOverview(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 760, 530)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    __block NSUInteger starts = 0;
+    NPFeatureOverview *overview = [[NPFeatureOverview alloc] initWithStartWriting:^{ starts++; }];
+    NSView *page = overview.view;
+    NSView *content = window.contentView;
+    page.frame = content.bounds;
+    page.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [content addSubview:page];
+    [content layoutSubtreeIfNeeded];
+
+    NSButton *start = overview.startWritingButton;
+    NSView *scrollView = OverviewViewWithIdentifier(page, @"NotepadFeatureOverviewScrollView");
+    Expect([page.identifier isEqualToString:@"NotepadFeatureOverview"] &&
+           [scrollView isKindOfClass:NSScrollView.class] &&
+           [start.identifier isEqualToString:@"NotepadStartWritingButton"] && !start.enclosingScrollView,
+           @"The feature overview has a scrollable body and a separate Start Writing control.");
+    NSScrollView *scroll = (NSScrollView *)scrollView;
+    NSView *document = scroll.documentView;
+    Expect(OverviewContainsText(document, @"Welcome to Notepad") &&
+           OverviewContainsText(document, @"⌘,") &&
+           OverviewContainsText(document, @"Markdown") &&
+           OverviewContainsText(document, @"Kanban") &&
+           OverviewContainsText(document, @"Tabs & Drafts"),
+           @"The overview introduces Notepad and gives Settings paths for optional features.");
+
+    [window setContentSize:NSMakeSize(330, 240)];
+    [content layoutSubtreeIfNeeded];
+    NSRect startFrame = [start convertRect:start.bounds toView:page];
+    Expect(fabs(NSWidth(page.bounds) - 330) < 1 && fabs(NSHeight(page.bounds) - 240) < 1 &&
+           !start.hiddenOrHasHiddenAncestor && start.enabled && !NSIsEmptyRect(startFrame) &&
+           NSContainsRect(NSInsetRect(page.bounds, -0.5, -0.5), startFrame),
+           @"The full Start Writing control stays visible and enabled at the minimum window size.");
+    Expect(scroll.hasVerticalScroller && NSHeight(scroll.documentVisibleRect) > 0 &&
+           NSHeight(document.bounds) > NSHeight(scroll.documentVisibleRect) &&
+           NSWidth(document.bounds) <= NSWidth(scroll.documentVisibleRect) + 1,
+           @"At the minimum window size, feature text fits the available width and can scroll vertically.");
+
+    NSRect body = document.bounds;
+    CGFloat top = document.isFlipped ? NSMinY(body) : NSMaxY(body) - 1;
+    CGFloat bottom = document.isFlipped ? NSMaxY(body) - 1 : NSMinY(body);
+    [document scrollRectToVisible:NSMakeRect(NSMidX(body), top, 1, 1)];
+    NSRect firstPage = scroll.documentVisibleRect;
+    [document scrollRectToVisible:NSMakeRect(NSMidX(body), bottom, 1, 1)];
+    Expect(fabs(NSMinY(firstPage) - NSMinY(scroll.documentVisibleRect)) > 1 &&
+           NSEqualRects(startFrame, [start convertRect:start.bounds toView:page]),
+           @"Scrolling the overview reaches more features without moving Start Writing.");
+
+    [start performClick:nil];
+    Expect(starts == 1, @"Activating Start Writing invokes the dismissal action.");
+    NSEvent *enter = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+                                    timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+                                      context:nil characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+    Expect([start.keyEquivalent isEqualToString:@"\r"] && [start performKeyEquivalent:enter] && starts == 2,
+           @"Return invokes the same Start Writing action.");
+    [window makeFirstResponder:nil];
+    [window close];
+    puts("PASS first-launch feature overview");
+}
+
 static void TestNoteSearchPopup(void) {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 780, 540)
                                                    styleMask:NSWindowStyleMaskTitled
@@ -2410,6 +2491,7 @@ int main(void) {
         [window makeFirstResponder:editor];
 
         TestSettingsDefaults();
+        TestFeatureOverview();
         TestNoteSearch();
         TestNoteSearchResults();
         TestNoteSearchPopup();
