@@ -684,7 +684,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 
 - (void)viewWillLayout {
     [super viewWillLayout];
-    BOOL compact = [self.defaults boolForKey:NPShowTabsInSidebarDefaultsKey] || NSWidth(self.view.bounds) < 528;
+    BOOL compact = NSWidth(self.view.bounds) < 528;
     if (compact == self.compact) return;
     NSWindow *window = self.view.window;
     BOOL categoryHasFocus = window.firstResponder == self.categoryList || window.firstResponder == self.categoryPicker;
