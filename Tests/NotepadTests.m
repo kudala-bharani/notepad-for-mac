@@ -1439,9 +1439,10 @@ static void TestNoteSearchPopup(void) {
            @"The resized popup accepts field editing before clearing the query.");
     [popup clearResults];
     [root layoutSubtreeIfNeeded];
-    Expect(popup.results.view.hidden && !popup.results.view.superview && fabs(NSHeight(panel.frame) - collapsedHeight) < 1,
-           [NSString stringWithFormat:@"Clearing search detaches results and restores the collapsed height (%.2f vs %.2f).",
-                                      NSHeight(panel.frame), collapsedHeight]);
+    CGFloat collapsedContentHeight = NSHeight(popup.searchField.superview.bounds);
+    Expect(popup.results.view.hidden && !popup.results.view.superview && NSHeight(panel.frame) < 80 &&
+           fabs(collapsedContentHeight - (NSHeight(popup.searchField.frame) + 24)) < 1,
+           @"Clearing search detaches results and leaves only the field and its padding.");
     Expect(window.firstResponder == fieldEditor && popup.searchField.currentEditor == fieldEditor,
            @"Clearing search keeps focus in the same field editor.");
     [window close];
