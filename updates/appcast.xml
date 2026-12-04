@@ -3,22 +3,21 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.7.4</title>
-            <pubDate>Thu, 03 Dec 2026 21:48:09 -0500</pubDate>
-            <sparkle:version>13</sparkle:version>
-            <sparkle:shortVersionString>1.7.4</sparkle:shortVersionString>
+            <title>1.7.5</title>
+            <pubDate>Fri, 04 Dec 2026 14:02:46 -0500</pubDate>
+            <sparkle:version>14</sparkle:version>
+            <sparkle:shortVersionString>1.7.5</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.7.4
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.7.5
 
-- **Custom themes.** The editor keeps the hue you choose and adjusts lightness only as needed for readability. Background and text colors picked in Display P3 are saved in their original color space.
-- **Independent matte transparency.** Open **Settings → Appearance → Editor Transparency** to adjust transparency with any theme. The editing area shows the effect while the title bar stays readable.
-- **Smoother tabs and checklists.** Dragged items follow the pointer and nearby items slide aside. Completed checkboxes animate as they sort. Animations respect macOS Reduce Motion.
-- **A better fit for more tabs.** The top strip shrinks tabs and uses an **All Tabs** menu for overflow. Opening Settings keeps the sidebar the same width.
-- **Direct Kanban controls.** Drag cards between columns or to reorder them. Click a card to edit it or use its delete button.
+- **Search across open notes.** Enable **Search across notes** in **Settings → Tabs & Drafts** and press **⇧⌘F** to find titles and text. Results are grouped by note. Select an excerpt to jump to its exact match. **⌘F** still finds text in the current note.
+- **Find a setting.** Search across Settings sections as you type, then select a result to jump to its control.
+- **More reliable tab clicks.** With **Drag to reorder tabs** enabled, a quick click selects the tab. Hold the tab title for about half a second, then drag to reorder it.
+- **More visible updates.** When an update is available, the title bar shows a larger blue download button with a wider click target.
 
 Notepad is signed with Developer ID and notarized by Apple. This disk image supports Apple silicon and Intel Macs running macOS 13 Ventura or later.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.4-preview/Notepad-1.7.4.dmg" length="3120485" type="application/octet-stream" sparkle:edSignature="IYrcZuH9EwZree6lF0bCvv399M9pThw/kzcJOyeyhOsCXUXbFQGO6rmRfwJdl0JFuqAiOu8guAlt+8hwNmM5BA=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.5-preview/Notepad-1.7.5.dmg" length="3098071" type="application/octet-stream" sparkle:edSignature="+smIWjLNYP7NC8p9ZyWTOX5Mf/nzx3XmsbQU/Q8glOIO8Ao4pT81RdjQ4oZx764OXg1h99YtSp7lxfOJvXGOCQ=="/>
         </item>
     </channel>
 </rss>
