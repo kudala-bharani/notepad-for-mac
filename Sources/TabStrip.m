@@ -1,5 +1,6 @@
 #import "TabStrip.h"
 #import <QuartzCore/CALayer.h>
+#import <QuartzCore/CAMediaTimingFunction.h>
 
 @interface NPTabScroller : NSScrollView
 @end
@@ -26,15 +27,12 @@
 @property (nonatomic, readonly) BOOL startedDrag;
 @end
 
-@implementation NPTabDragGestureRecognizer {
-    NSTimeInterval _pressTime;
-}
+@implementation NPTabDragGestureRecognizer
 
 - (void)mouseDown:(NSEvent *)event {
     [super mouseDown:event];
     _pressLocation = event.locationInWindow;
     _pointerLocation = _pressLocation;
-    _pressTime = event.timestamp;
     _startedDrag = NO;
 }
 
@@ -45,11 +43,11 @@
         self.state = NSGestureRecognizerStateChanged;
         return;
     }
-    if (self.state != NSGestureRecognizerStatePossible || event.timestamp - _pressTime < 0.5) return;
-    CGFloat dx = _pointerLocation.x - _pressLocation.x;
-    CGFloat dy = _pointerLocation.y - _pressLocation.y;
-    const CGFloat minimumDistance = 5;
-    if (dx * dx + dy * dy < minimumDistance * minimumDistance) return;
+    if (self.state != NSGestureRecognizerStatePossible) return;
+    CGFloat horizontal = fabs(_pointerLocation.x - _pressLocation.x);
+    CGFloat vertical = fabs(_pointerLocation.y - _pressLocation.y);
+    const CGFloat dragThreshold = 10;
+    if (horizontal < dragThreshold || horizontal < vertical) return;
     _startedDrag = YES;
     self.state = NSGestureRecognizerStateBegan;
 }
@@ -212,7 +210,9 @@
         (!_allTabsButton.hidden && NSPointInRect(point, _allTabsButton.frame)) ||
         (self.showsNoteSearch && NSPointInRect(point, _searchField.frame))) return NSNotFound;
     CGFloat documentX = [self.tabDocument convertPoint:point fromView:self].x;
-    // Hit-test the original slots so moving a neighbor cannot move the drop threshold.
+    NSView *draggedTab = _draggedTab;
+    if (draggedTab) documentX += NSWidth(draggedTab.frame) / 2 - _dragGrabOffset;
+    // Compare the moving tab's center with the fixed centers of the original slots.
     NSArray<NSView *> *tabs = _dragTabs ?: self.tabDocument.subviews;
     NSUInteger index = 0;
     for (NSView *tab in tabs) {
@@ -255,6 +255,7 @@
     if (animated) {
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
             context.duration = 0.14;
+            context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
             place();
         } completionHandler:completion];
     } else {

@@ -1100,7 +1100,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
             SettingsGroup(@"Window & startup", @"rectangle.on.rectangle", @[
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
                 SettingsRow(@"rectangle.topthird.inset.filled", @"Always show the tab bar", @"Keep the top tab bar visible with a single note.", showTabs),
-                SettingsRow(@"arrow.left.arrow.right", @"Drag to reorder tabs", @"Hold a tab title briefly, then drag it.", reorderTabs),
+                SettingsRow(@"arrow.left.arrow.right", @"Drag to reorder tabs", @"Drag a tab title left or right to move it.", reorderTabs),
                 SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⇧⌘F.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
             ]),

@@ -2046,7 +2046,12 @@ static void TestTabDragMotion(void) {
     [window.contentView layoutSubtreeIfNeeded];
     NSRect firstFrame = first.frame;
     NSRect secondFrame = second.frame;
-    NSPoint pickup = [strip convertPoint:NSMakePoint(NSMidX(firstFrame), NSMidY(firstFrame)) fromView:document];
+    const CGFloat grabOffset = 10;
+    CGFloat centerOffset = NSWidth(firstFrame) / 2 - grabOffset;
+    NSPoint pickup = [strip convertPoint:NSMakePoint(NSMinX(firstFrame) + grabOffset, NSMidY(firstFrame)) fromView:document];
+    NSPoint movePastSecond = [strip convertPoint:NSMakePoint(NSMidX(secondFrame) - centerOffset + 4, NSMidY(secondFrame))
+                                         fromView:document];
+    NSPoint moveBeforeSecond = NSMakePoint(movePastSecond.x - 8, movePastSecond.y);
     NSPoint drop = [strip convertPoint:NSMakePoint(NSMaxX(third.frame) - 4, NSMidY(third.frame)) fromView:document];
     __block NSUInteger edits = 0;
     __block NSUInteger insertion = NSNotFound;
@@ -2058,10 +2063,16 @@ static void TestTabDragMotion(void) {
     };
 
     [strip beginTabDrag:first atPoint:pickup];
-    [strip updateTabDragAtPoint:drop];
-    Expect(NSMinX(first.frame) > NSMinX(firstFrame) + 20 &&
+    [strip updateTabDragAtPoint:movePastSecond];
+    CGFloat pointerX = [document convertPoint:movePastSecond fromView:strip].x;
+    Expect(fabs(pointerX - NSMinX(first.frame) - grabOffset) < 0.01 &&
            [document.subviews isEqualToArray:original] && edits == 0,
-           @"The dragged tab follows the pointer while the real tab order is unchanged.");
+           @"An off-center pickup follows the pointer without jumping or committing a reorder.");
+    Expect([strip insertionIndexAtPoint:movePastSecond] == 2,
+           @"The tab's center crosses the neighbor's midpoint before the off-center pointer.");
+    [strip updateTabDragAtPoint:moveBeforeSecond];
+    Expect([strip insertionIndexAtPoint:moveBeforeSecond] == 1 && edits == 0,
+           @"Reversing across the same midpoint previews the original slot.");
     [strip cancelTabDrag];
     Expect(NSEqualRects(first.frame, firstFrame) && NSEqualRects(second.frame, secondFrame) && edits == 0,
            @"Cancel restores the tab frames without a reorder callback.");
@@ -2111,7 +2122,7 @@ static void SendTabPointerSequence(NSWindow *window, NSPoint start, NSPoint end,
     }
 }
 
-static void TestTabClickAndHold(void) {
+static void TestTabClickAndDrag(void) {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 140)
                                                    styleMask:NSWindowStyleMaskTitled
                                                      backing:NSBackingStoreBuffered defer:NO];
@@ -2143,16 +2154,18 @@ static void TestTabClickAndHold(void) {
     Expect(strip.tabClicks == 1 && reorders == 0 && [strip.tabDocument.subviews isEqualToArray:original],
            [NSString stringWithFormat:@"A quick click with pointer movement selects once and leaves the tab order intact (%lu clicks, %lu reorders).",
                                      (unsigned long)strip.tabClicks, (unsigned long)reorders]);
+    SendTabPointerSequence(window, start, NSMakePoint(start.x + 10, start.y + 12), 0.03);
+    Expect(strip.tabClicks == 2 && reorders == 0, @"A quick, mostly vertical movement still selects the note.");
     SendTabPointerSequence(window, start, NSMakePoint(start.x + 2, start.y), 0.6);
-    Expect(strip.tabClicks == 2 && reorders == 0, @"A held press with only a small movement still selects the note.");
-    SendTabPointerSequence(window, start, outside, 0.6);
-    Expect(strip.tabClicks == 2 && reorders == 0 && [strip.tabDocument.subviews isEqualToArray:original],
-           @"Dropping a held drag outside the strip leaves selection and order intact.");
-    SendTabPointerSequence(window, start, far, 0.6);
-    Expect(strip.tabClicks == 2 && reorders == 1 && [strip.tabDocument.subviews isEqualToArray:@[second, first]],
-           @"Moving after a hold reorders the note once without clicking it.");
+    Expect(strip.tabClicks == 3 && reorders == 0, @"A held press with only a small movement still selects the note.");
+    SendTabPointerSequence(window, start, outside, 0.03);
+    Expect(strip.tabClicks == 3 && reorders == 0 && [strip.tabDocument.subviews isEqualToArray:original],
+           @"Dropping a quick drag outside the strip leaves selection and order intact.");
+    SendTabPointerSequence(window, start, far, 0.03);
+    Expect(strip.tabClicks == 3 && reorders == 1 && [strip.tabDocument.subviews isEqualToArray:@[second, first]],
+           @"Clear horizontal movement reorders the note once without requiring a hold or clicking it.");
     [window close];
-    puts("PASS tab click and hold");
+    puts("PASS tab click and drag");
 }
 
 int main(void) {
@@ -2194,7 +2207,7 @@ int main(void) {
         TestNoteSearchLayout();
         TestTabOrderRoundTrip();
         TestTabDragMotion();
-        TestTabClickAndHold();
+        TestTabClickAndDrag();
         TestOptionalEditorFeatures(editor);
         TestPastedURLs(editor);
         TestEditorFontChoice(editor);
