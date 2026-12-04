@@ -3,6 +3,7 @@
 #import "KanbanBoard.h"
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
+#import "NoteSearch.h"
 #import "NotepadSettings.h"
 #import "SessionStore.h"
 #import "TabStrip.h"
@@ -890,6 +891,7 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPReorderChecklistItemsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPDragToReorderTabsDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPKanbanEnabledDefaultsKey] isEqual:@NO],
            @"Feature settings default to off.");
@@ -897,6 +899,83 @@ static void TestSettingsDefaults(void) {
            [defaults integerForKey:NPFontDefaultsKey] == NPFontSystem, @"Appearance defaults to the system.");
     Expect(![NPSession new].wrapsLines, @"Word wrap is off for a new session.");
     puts("PASS settings defaults");
+}
+
+static void TestNoteSearch(void) {
+    NPNote *unrelated = [NPNote new];
+    unrelated.text = @"Shopping\nCoffee and tea";
+    NPNote *titleOnly = [NPNote new];
+    titleOnly.filePath = @"/tmp/Invoice checklist.md";
+    titleOnly.text = @"Paid in full.";
+    NPNote *bodyOnly = [NPNote new];
+    bodyOnly.filePath = @"/tmp/Accounts.txt";
+    bodyOnly.text = @"📌 Cafe\u0301 invoice, INVOICE\nUnpaid InVoIcE today";
+    NPNote *titleAndBody = [NPNote new];
+    titleAndBody.text = @"\n  Invoice archive  \n🔖 Invoice sent";
+    NSArray<NPNote *> *notes = @[unrelated, titleOnly, bodyOnly, titleAndBody];
+
+    Expect(NPSearchNotes(notes, @" \n\t ").count == 0 && NPSearchNotes(notes, @"no such word").count == 0,
+           @"Empty queries and queries without a match return no notes.");
+    NSArray<NPNoteSearchGroup *> *groups = NPSearchNotes(notes, @"  iNvOiC \n");
+    Expect([[groups valueForKey:@"note"] isEqualToArray:@[titleOnly, bodyOnly, titleAndBody]],
+           @"Trimmed partial queries find matching notes in the order of their tabs.");
+    NPNoteSearchGroup *titleGroup = groups[0];
+    NPNoteSearchGroup *bodyGroup = groups[1];
+    NPNoteSearchGroup *bothGroup = groups[2];
+    Expect(titleGroup.titleMatched && [titleGroup.title isEqualToString:@"Invoice checklist.md"] && !titleGroup.matches.count,
+           @"A saved file name can match even when its body does not.");
+    Expect(!bodyGroup.titleMatched && [bodyGroup.title isEqualToString:@"Accounts.txt"] && bodyGroup.matches.count == 3,
+           @"One group contains every body occurrence while identifying the note by its title.");
+    Expect(bothGroup.titleMatched && [bothGroup.title isEqualToString:@"Invoice archive"] && bothGroup.matches.count == 2,
+           @"The first nonempty draft line supplies the title, and its body occurrences are still searchable.");
+    NSArray<NSString *> *matchedText = @[@"invoic", @"INVOIC", @"InVoIc"];
+    for (NSUInteger index = 0; index < matchedText.count; index++) {
+        NPNoteSearchMatch *match = bodyGroup.matches[index];
+        NSString *text = matchedText[index];
+        Expect(NSEqualRanges(match.range, [bodyOnly.text rangeOfString:text]),
+               @"Partial matches keep their exact UTF-16 range after emoji and combining characters.");
+        Expect([match.excerpt containsString:text] &&
+               [match.excerpt rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound,
+               @"Each excerpt contains its match on one line.");
+    }
+    NSArray<NPNoteSearchMatch *> *phraseMatches = NPSearchNotes(@[bodyOnly], @"UNPAID INVOICE").firstObject.matches;
+    Expect(phraseMatches.count == 1 && NSEqualRanges(phraseMatches.firstObject.range, [bodyOnly.text rangeOfString:@"Unpaid InVoIcE"]),
+           @"A phrase matches and selects its full range, including the space between words.");
+
+    NPNote *overlap = [NPNote new];
+    overlap.text = @"banana";
+    NSArray<NPNoteSearchMatch *> *overlapping = NPSearchNotes(@[overlap], @"ana").firstObject.matches;
+    Expect(overlapping.count == 2 && NSEqualRanges(overlapping[0].range, NSMakeRange(1, 3)) &&
+           NSEqualRanges(overlapping[1].range, NSMakeRange(3, 3)), @"Overlapping matches are both found.");
+
+    NPNote *markdown = [NPNote new];
+    markdown.text = @"# Heading\n\n**invoice**";
+    NPNoteSearchGroup *displayed = NPSearchNotesWithText(@[markdown], @"invoice", ^NSString *(NPNote *note) {
+        return NPDecodeMarkdownWithListLevel(note.text, NULL, NULL).string;
+    }).firstObject;
+    Expect(displayed.note == markdown && displayed.matches.firstObject.range.location < [markdown.text rangeOfString:@"invoice"].location &&
+           [markdown.text hasPrefix:@"#"], @"Search can use displayed Markdown offsets while preserving the source note.");
+
+    NPNote *unicode = [NPNote new];
+    NSString *emoji = @"👩🏽‍💻";
+    unicode.text = [NSString stringWithFormat:@"%@ found it\n%@ again", emoji, emoji];
+    NSArray<NPNoteSearchMatch *> *emojiMatches = NPSearchNotes(@[unicode], emoji).firstObject.matches;
+    NSRange firstEmoji = [unicode.text rangeOfString:emoji];
+    NSRange lastEmoji = [unicode.text rangeOfString:emoji options:NSBackwardsSearch];
+    Expect(emojiMatches.count == 2 && NSEqualRanges(emojiMatches[0].range, firstEmoji) &&
+           NSEqualRanges(emojiMatches[1].range, lastEmoji), @"Composed emoji matches span each complete character.");
+
+    NPNote *longNote = [NPNote new];
+    NSString *padding = [@"" stringByPaddingToLength:300 withString:@"x" startingAtIndex:0];
+    longNote.text = [NSString stringWithFormat:@"%@ before marker after %@", padding, padding];
+    NSString *excerpt = NPSearchNotes(@[longNote], @"marker").firstObject.matches.firstObject.excerpt;
+    Expect(excerpt.length < 140 && [excerpt containsString:@"before marker after"],
+           @"Long notes produce short excerpts with context on both sides of the match.");
+    NPNote *empty = [NPNote new];
+    NPNoteSearchGroup *untitled = NPSearchNotes(@[empty], @"untit").firstObject;
+    Expect([NPNoteTitle(empty) isEqualToString:@"Untitled"] && untitled.titleMatched && !untitled.matches.count,
+           @"Untitled notes can be found by the title shown in the tab.");
+    puts("PASS note search");
 }
 
 static NSFont *FontForWord(NPLiveEditor *editor, NSString *word) {
@@ -1455,6 +1534,21 @@ static void TestTabSidebarSettings(void) {
     [window.contentView layoutSubtreeIfNeeded];
     Expect(!category.hidden && categoryList.hiddenOrHasHiddenAncestor && category.indexOfSelectedItem == tabsCategory,
            @"Narrow Settings keeps the category picker with top tabs.");
+    NSButton *searchNotes = SettingsSwitchInView(settings.view, NPSearchAcrossNotesDefaultsKey);
+    Expect(searchNotes.enabled && searchNotes.state == NSControlStateValueOff,
+           @"Tabs & Drafts offers note search with its default off.");
+    searchNotes.state = NSControlStateValueOn;
+    [searchNotes sendAction:searchNotes.action to:searchNotes.target];
+    Expect([reopened boolForKey:NPSearchAcrossNotesDefaultsKey] && changes == 3,
+           @"Turning on search across notes saves and applies the preference.");
+    sidebarSwitch.state = NSControlStateValueOn;
+    [sidebarSwitch sendAction:sidebarSwitch.action to:sidebarSwitch.target];
+    Expect(searchNotes.enabled && searchNotes.state == NSControlStateValueOn,
+           @"Search across notes stays available with the note tab sidebar enabled.");
+    searchNotes.state = NSControlStateValueOff;
+    [searchNotes sendAction:searchNotes.action to:searchNotes.target];
+    Expect(![reopened boolForKey:NPSearchAcrossNotesDefaultsKey] && changes == 5,
+           @"Turning off search across notes saves and applies the preference from sidebar mode.");
     [window close];
     [defaults removePersistentDomainForName:suite];
     puts("PASS tab sidebar settings");
@@ -1666,6 +1760,58 @@ static void TestTabOrderRoundTrip(void) {
     Expect([restored.text isEqualToString:first.text] && [restored.formatting isEqual:first.formatting] &&
            NSEqualRanges(restored.selection, first.selection), @"A moved draft keeps its text, formatting, and selection after reopening.");
     puts("PASS tab order restore");
+}
+
+static void TestNoteSearchLayout(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 330, 240)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
+    NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
+    strip.frame = NSMakeRect(0, 0, 330, 40);
+    [window.contentView addSubview:strip];
+    NSView *document = strip.tabDocument;
+    NSScrollView *scroller = document.enclosingScrollView;
+    for (NSUInteger index = 0; index < 14; index++) {
+        AddTestTab(document, [NSString stringWithFormat:@"Note %lu", (unsigned long)(index + 1)]);
+    }
+    NSView *selected = document.subviews.lastObject;
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:selected];
+    NSSearchField *search = strip.searchField;
+    NSButton *allTabs = AllTabsButtonInStrip(strip);
+    Expect([search isKindOfClass:NSSearchField.class] && search.hidden && !strip.showsNoteSearch,
+           @"The note search field starts hidden.");
+    NSRect unreservedViewport = scroller.frame;
+
+    strip.showsNoteSearch = YES;
+    [window.contentView layoutSubtreeIfNeeded];
+    NSRect searchFrame = [search convertRect:search.bounds toView:strip];
+    Expect(!search.hidden && !NSIsEmptyRect(searchFrame) && NSContainsRect(strip.bounds, searchFrame) &&
+           NSMinX(searchFrame) >= NSMaxX(allTabs.frame) && NSMinX(searchFrame) >= NSMaxX(add.frame) &&
+           NSMinX(searchFrame) >= NSMaxX(scroller.frame),
+           @"At minimum window width note search stays to the right of the tabs, New Tab, and All Tabs.");
+    Expect(!allTabs.hidden && TabIsVisible(selected, scroller) && !scroller.hasHorizontalScroller,
+           @"With search enabled, crowded tabs remain usable through the existing overflow behavior.");
+    NSPoint searchCenter = NSMakePoint(NSMidX(searchFrame), NSMidY(searchFrame));
+    Expect([strip insertionIndexAtPoint:searchCenter] == NSNotFound, @"Note search is not a tab drop target.");
+
+    strip.showsNoteSearch = NO;
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(search.hidden && NSEqualRects(scroller.frame, unreservedViewport),
+           @"Disabling search gives the top tab strip its original space back.");
+
+    strip.showsTabsInSidebar = YES;
+    strip.frame = NSMakeRect(0, 0, 112, 240);
+    strip.showsNoteSearch = YES;
+    [window.contentView layoutSubtreeIfNeeded];
+    searchFrame = [search convertRect:search.bounds toView:strip];
+    Expect(!search.hidden && !NSIsEmptyRect(searchFrame) && NSContainsRect(strip.bounds, searchFrame) &&
+           NSMaxX(searchFrame) <= NSMinX(add.frame) && fabs(NSMidY(searchFrame) - NSMidY(add.frame)) < 0.5 &&
+           NSMinY(searchFrame) >= NSMaxY(scroller.frame) && allTabs.hidden && scroller.hasVerticalScroller,
+           @"The narrow sidebar has search and New Tab side by side, with the scrolling tab list below.");
+    [window close];
+    puts("PASS note search layout");
 }
 
 static void TestTabStripLayout(void) {
@@ -1943,6 +2089,7 @@ int main(void) {
         [window makeFirstResponder:editor];
 
         TestSettingsDefaults();
+        TestNoteSearch();
         TestKanbanSetting();
         TestCustomThemeSettings();
         TestCustomThemeContrast();
@@ -1953,6 +2100,7 @@ int main(void) {
         TestSettingsSearch();
         TestTabStripLayout();
         TestTabSidebarLayout();
+        TestNoteSearchLayout();
         TestTabOrderRoundTrip();
         TestTabDragMotion();
         TestTabClickAndHold();

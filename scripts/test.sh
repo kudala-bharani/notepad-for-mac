@@ -23,6 +23,7 @@ test_build_directory="${repository_directory}/build/tests"
     "${repository_directory}/Sources/TaskListEditing.m" \
     "${repository_directory}/Sources/SessionStore.m" \
     "${repository_directory}/Sources/KanbanBoard.m" \
+    "${repository_directory}/Sources/NoteSearch.m" \
     -framework AppKit -framework Foundation \
     -o "${test_build_directory}/NotepadTests"
 

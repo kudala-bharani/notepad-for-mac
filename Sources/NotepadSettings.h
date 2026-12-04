@@ -32,6 +32,7 @@ extern NSString *const NPRestoreTabsDefaultsKey;
 extern NSString *const NPAlwaysShowTabsDefaultsKey;
 extern NSString *const NPShowTabsInSidebarDefaultsKey;
 extern NSString *const NPDragToReorderTabsDefaultsKey;
+extern NSString *const NPSearchAcrossNotesDefaultsKey;
 extern NSString *const NPSpellCheckDefaultsKey;
 extern NSString *const NPClickablePastedURLsDefaultsKey;
 extern NSString *const NPKanbanEnabledDefaultsKey;
