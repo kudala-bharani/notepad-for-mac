@@ -20,6 +20,53 @@
 }
 @end
 
+@interface NPTabDragGestureRecognizer : NSGestureRecognizer
+@property (nonatomic, readonly) NSPoint pressLocation;
+@property (nonatomic, readonly) NSPoint pointerLocation;
+@property (nonatomic, readonly) BOOL startedDrag;
+@end
+
+@implementation NPTabDragGestureRecognizer {
+    NSTimeInterval _pressTime;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    [super mouseDown:event];
+    _pressLocation = event.locationInWindow;
+    _pointerLocation = _pressLocation;
+    _pressTime = event.timestamp;
+    _startedDrag = NO;
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    [super mouseDragged:event];
+    _pointerLocation = event.locationInWindow;
+    if (self.state == NSGestureRecognizerStateBegan || self.state == NSGestureRecognizerStateChanged) {
+        self.state = NSGestureRecognizerStateChanged;
+        return;
+    }
+    if (self.state != NSGestureRecognizerStatePossible || event.timestamp - _pressTime < 0.5) return;
+    CGFloat dx = _pointerLocation.x - _pressLocation.x;
+    CGFloat dy = _pointerLocation.y - _pressLocation.y;
+    const CGFloat minimumDistance = 5;
+    if (dx * dx + dy * dy < minimumDistance * minimumDistance) return;
+    _startedDrag = YES;
+    self.state = NSGestureRecognizerStateBegan;
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    [super mouseUp:event];
+    _pointerLocation = event.locationInWindow;
+    if (self.state == NSGestureRecognizerStateBegan || self.state == NSGestureRecognizerStateChanged) {
+        self.state = NSGestureRecognizerStateEnded;
+    } else if (self.state == NSGestureRecognizerStatePossible) {
+        NSView *button = self.view;
+        NSPoint location = [button convertPoint:_pointerLocation fromView:nil];
+        self.state = NSPointInRect(location, button.bounds) ? NSGestureRecognizerStateEnded : NSGestureRecognizerStateFailed;
+    }
+}
+@end
+
 @implementation NPTabStrip {
     NPTabScroller *_scroller;
     NSButton *_newTabButton;
@@ -94,9 +141,9 @@
 
 - (void)enableDraggingForTabButton:(NSButton *)button {
     if (self.showsTabsInSidebar) return;
-    NSPanGestureRecognizer *pan = [[NSPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleTabDrag:)];
-    pan.delaysPrimaryMouseButtonEvents = YES;
-    [button addGestureRecognizer:pan];
+    NPTabDragGestureRecognizer *recognizer = [[NPTabDragGestureRecognizer alloc] initWithTarget:self action:@selector(handleTabDrag:)];
+    recognizer.delaysPrimaryMouseButtonEvents = YES;
+    [button addGestureRecognizer:recognizer];
 }
 
 - (void)dealloc {
@@ -295,19 +342,27 @@
     [self settleTabDragAtInsertionIndex:[self insertionIndexAtPoint:point]];
 }
 
-- (void)handleTabDrag:(NSPanGestureRecognizer *)pan {
-    NSView *tab = pan.view.superview;
-    if (pan.state == NSGestureRecognizerStateBegan) {
-        [self beginTabDrag:tab atPoint:[pan locationInView:self]];
+- (void)handleTabDrag:(NPTabDragGestureRecognizer *)recognizer {
+    NSButton *button = (NSButton *)recognizer.view;
+    NSView *tab = button.superview;
+    NSPoint point = [self convertPoint:recognizer.pointerLocation fromView:nil];
+    if (recognizer.state == NSGestureRecognizerStateBegan) {
+        [self beginTabDrag:tab atPoint:[self convertPoint:recognizer.pressLocation fromView:nil]];
+        [self updateTabDragAtPoint:point];
+        return;
+    }
+    if (recognizer.state == NSGestureRecognizerStateEnded && !recognizer.startedDrag &&
+        tab.superview == self.tabDocument) {
+        if (button.enabled) [button sendAction:button.action to:button.target];
         return;
     }
     if (!tab || tab != _draggedTab) return;
-    switch (pan.state) {
+    switch (recognizer.state) {
         case NSGestureRecognizerStateChanged:
-            [self updateTabDragAtPoint:[pan locationInView:self]];
+            [self updateTabDragAtPoint:point];
             break;
         case NSGestureRecognizerStateEnded:
-            [self finishTabDragAtPoint:[pan locationInView:self]];
+            [self finishTabDragAtPoint:point];
             break;
         case NSGestureRecognizerStateCancelled:
         case NSGestureRecognizerStateFailed:

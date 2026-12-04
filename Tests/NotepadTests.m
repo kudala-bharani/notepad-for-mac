@@ -54,10 +54,13 @@ static void Expect(BOOL condition, NSString *message) {
 
 @interface MotionTestTabStrip : NPTabStrip
 @property (nonatomic) BOOL reducedMotion;
+@property (nonatomic) NSUInteger tabClicks;
+- (void)recordTabClick:(NSButton *)button;
 @end
 
 @implementation MotionTestTabStrip
 - (BOOL)usesReducedTabMotion { return self.reducedMotion; }
+- (void)recordTabClick:(NSButton *)button { self.tabClicks++; }
 @end
 
 @interface CheckboxCursorTestEditor : NPLiveEditor
@@ -1738,6 +1741,79 @@ static void TestTabDragMotion(void) {
     puts("PASS tab drag motion");
 }
 
+static void SendTabPointerSequence(NSWindow *window, NSPoint start, NSPoint end, NSTimeInterval hold) {
+    NSTimeInterval pressed = NSProcessInfo.processInfo.systemUptime;
+    NSEventType types[] = { NSEventTypeLeftMouseDown, NSEventTypeLeftMouseDragged, NSEventTypeLeftMouseUp };
+    for (NSUInteger i = 0; i < 3; i++) {
+        NSEvent *event = [NSEvent mouseEventWithType:types[i] location:i == 0 ? start : end modifierFlags:0
+                                          timestamp:i == 0 ? pressed : pressed + hold + (i - 1) * 0.02
+                                       windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
+        [NSApp postEvent:event atStart:NO];
+    }
+    // Use a marker to drain the sequence even if the first event takes longer on CI.
+    const short endOfSequence = 130;
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
+                                  modifierFlags:0 timestamp:pressed + hold + 0.03 windowNumber:window.windowNumber
+                                        context:nil subtype:endOfSequence data1:0 data2:0] atStart:NO];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
+    for (;;) {
+        NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:deadline inMode:NSDefaultRunLoopMode dequeue:YES];
+        if (!event) Expect(NO, @"The queued pointer sequence was delivered to the test window.");
+        if (event.type == NSEventTypeApplicationDefined && event.subtype == endOfSequence) break;
+        if (event.windowNumber == window.windowNumber &&
+            (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseDragged ||
+             event.type == NSEventTypeLeftMouseUp)) {
+            [window sendEvent:event];
+        } else {
+            [NSApp sendEvent:event];
+        }
+    }
+}
+
+static void TestTabClickAndHold(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 140)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    [window makeKeyAndOrderFront:nil];
+    NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
+    MotionTestTabStrip *strip = [[MotionTestTabStrip alloc] initWithNewTabButton:add];
+    strip.reducedMotion = YES;
+    strip.frame = NSMakeRect(0, 0, 540, 40);
+    [window.contentView addSubview:strip];
+    NSView *first = AddTestTab(strip.tabDocument, @"First");
+    NSView *second = AddTestTab(strip.tabDocument, @"Second");
+    NSArray *original = @[first, second];
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:second];
+    NSButton *button = [NSButton buttonWithTitle:@"First" target:strip action:@selector(recordTabClick:)];
+    button.frame = first.bounds;
+    [first addSubview:button];
+    [strip enableDraggingForTabButton:button];
+    __block NSUInteger reorders = 0;
+    strip.reorderTab = ^BOOL(NSView *tab, NSUInteger index) {
+        reorders++;
+        return tab == first && index == 2;
+    };
+
+    NSPoint start = [first convertPoint:NSMakePoint(NSMidX(first.bounds), NSMidY(first.bounds)) toView:nil];
+    NSPoint far = [second convertPoint:NSMakePoint(NSMaxX(second.bounds) - 4, NSMidY(second.bounds)) toView:nil];
+    NSPoint outside = [strip convertPoint:NSMakePoint(NSMidX(strip.bounds), NSMaxY(strip.bounds) + 12) toView:nil];
+    SendTabPointerSequence(window, start, NSMakePoint(start.x + 8, start.y), 0.03);
+    Expect(strip.tabClicks == 1 && reorders == 0 && [strip.tabDocument.subviews isEqualToArray:original],
+           [NSString stringWithFormat:@"A quick click with pointer movement selects once and leaves the tab order intact (%lu clicks, %lu reorders).",
+                                     (unsigned long)strip.tabClicks, (unsigned long)reorders]);
+    SendTabPointerSequence(window, start, NSMakePoint(start.x + 2, start.y), 0.6);
+    Expect(strip.tabClicks == 2 && reorders == 0, @"A held press with only a small movement still selects the note.");
+    SendTabPointerSequence(window, start, outside, 0.6);
+    Expect(strip.tabClicks == 2 && reorders == 0 && [strip.tabDocument.subviews isEqualToArray:original],
+           @"Dropping a held drag outside the strip leaves selection and order intact.");
+    SendTabPointerSequence(window, start, far, 0.6);
+    Expect(strip.tabClicks == 2 && reorders == 1 && [strip.tabDocument.subviews isEqualToArray:@[second, first]],
+           @"Moving after a hold reorders the note once without clicking it.");
+    [window close];
+    puts("PASS tab click and hold");
+}
+
 int main(void) {
     @autoreleasepool {
         NSApplication *app = NSApplication.sharedApplication;
@@ -1774,6 +1850,7 @@ int main(void) {
         TestTabSidebarLayout();
         TestTabOrderRoundTrip();
         TestTabDragMotion();
+        TestTabClickAndHold();
         TestOptionalEditorFeatures(editor);
         TestPastedURLs(editor);
         TestEditorFontChoice(editor);
