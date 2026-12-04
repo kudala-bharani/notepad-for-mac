@@ -8,6 +8,7 @@
 #import "NoteSearchPopup.h"
 #import "NoteSearchResults.h"
 #import "NotepadSettings.h"
+#import "ReleaseNotes.h"
 #import "SessionStore.h"
 #import "TabStrip.h"
 #import "TaskListEditing.h"
@@ -1381,10 +1382,10 @@ static NSButton *SettingsSwitchInView(NSView *view, NSString *key) {
     return [control isKindOfClass:NSButton.class] ? (NSButton *)control : nil;
 }
 
-static NSView *OverviewViewWithIdentifier(NSView *view, NSString *identifier) {
+static NSView *ViewWithIdentifier(NSView *view, NSString *identifier) {
     if ([view.identifier isEqualToString:identifier]) return view;
     for (NSView *subview in view.subviews) {
-        NSView *match = OverviewViewWithIdentifier(subview, identifier);
+        NSView *match = ViewWithIdentifier(subview, identifier);
         if (match) return match;
     }
     return nil;
@@ -1413,7 +1414,7 @@ static void TestFeatureOverview(void) {
     [content layoutSubtreeIfNeeded];
 
     NSButton *start = overview.startWritingButton;
-    NSView *scrollView = OverviewViewWithIdentifier(page, @"NotepadFeatureOverviewScrollView");
+    NSView *scrollView = ViewWithIdentifier(page, @"NotepadFeatureOverviewScrollView");
     Expect([page.identifier isEqualToString:@"NotepadFeatureOverview"] &&
            [scrollView isKindOfClass:NSScrollView.class] &&
            [start.identifier isEqualToString:@"NotepadStartWritingButton"] && !start.enclosingScrollView,
@@ -1899,6 +1900,101 @@ static BOOL SettingsControlIsVisible(NSView *control) {
     if (!scroll || control.hiddenOrHasHiddenAncestor || NSIsEmptyRect(control.bounds)) return NO;
     NSRect frame = [control convertRect:control.bounds toView:scroll.documentView];
     return NSContainsRect(NSInsetRect(scroll.documentVisibleRect, -1, -1), frame);
+}
+
+static void TestReleaseNotes(void) {
+    NPReleaseNotes *notes = [NPReleaseNotes notesFromMarkdown:
+        @"## What's new in 2.0\n\n"
+         "A **quicker** way to work.\n\n"
+         "### Added\n\n"
+         "- **Find notes.** Enable **Search across notes** in Settings.\n"
+         "  Then press ⇧⌘F.\n"
+         "- Keep quiet mode available.\n\n"
+         "### Changed\n\n"
+         "- **Drag to reorder tabs.** Start moving immediately.\n\n"
+         "### Fixed\n\n"
+         "- **Saved drafts.** Restore the last selected note.\n\n"
+         "This disk image is signed and notarized.\n"];
+    Expect([notes.summary isEqualToString:@"A quicker way to work."],
+           @"Release notes display the opening summary without Markdown syntax.");
+    Expect([[notes.sections valueForKey:@"title"] isEqualToArray:@[@"Added", @"Changed", @"Fixed"]] &&
+           notes.sections.firstObject.highlights.count == 2,
+           @"Release highlights retain their published groups and order.");
+    NPReleaseHighlight *search = notes.sections.firstObject.highlights.firstObject;
+    Expect([search.title isEqualToString:@"Find notes"] &&
+           [search.detail isEqualToString:@"Enable Search across notes in Settings. Then press ⇧⌘F."] &&
+           [search.settingNames containsObject:@"Search across notes"],
+           @"An emphasized title, wrapped description, and setting name are distinguished.");
+    NPReleaseHighlight *plain = notes.sections.firstObject.highlights.lastObject;
+    Expect([plain.title isEqualToString:@"Keep quiet mode available."] && !plain.detail.length && !plain.settingNames.count,
+           @"Plain bullets remain readable without implying a Settings link.");
+    NPReleaseHighlight *drag = notes.sections[1].highlights.firstObject;
+    NPReleaseHighlight *last = notes.sections.lastObject.highlights.lastObject;
+    Expect([drag.settingNames containsObject:@"Drag to reorder tabs"] &&
+           [last.detail isEqualToString:@"Restore the last selected note."],
+           @"A setting can title a highlight, and installer text does not extend the last highlight.");
+
+    NPReleaseNotes *ungrouped = [NPReleaseNotes notesFromMarkdown:@"## What's new\n\n- **Keep notes.** Preserve drafts.\n\nSigned installer."];
+    Expect(ungrouped.summary == nil && ungrouped.sections.count == 1 &&
+           [ungrouped.sections.firstObject.title isEqualToString:@"Highlights"],
+           @"Ungrouped releases retain their highlights without using installer text as a summary.");
+    Expect([NPReleaseNotes notesFromMarkdown:@"## What's new\n\n  "] == nil,
+           @"Heading-only release notes carry no content.");
+    puts("PASS release notes");
+}
+
+static void TestSettingsWhatsNew(void) {
+    NSString *suite = [@"org.example.notepad.whats-new-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NPRegisterSettingsDefaults(defaults);
+    NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
+        settingsChanged:^{} wordWrapChanged:^(BOOL wrap) {}];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 900, 480)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentViewController = settings;
+    [window setContentSize:NSMakeSize(900, 480)];
+    [settings refreshWithWordWrap:NO];
+    [window.contentView layoutSubtreeIfNeeded];
+
+    NSPopUpButton *picker = settings.categoryPicker;
+    NSTableView *categoryList = settings.categoryList;
+    NSInteger editing = [picker indexOfItemWithTitle:@"Editing"];
+    NSInteger whatsNew = [picker indexOfItemWithTitle:@"What’s New"];
+    Expect(editing == 0 && whatsNew == 1 && categoryList.selectedRow == editing,
+           @"What’s New appears immediately after Editing while Editing remains the initial section.");
+    [categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:whatsNew] byExtendingSelection:NO];
+    [window.contentView layoutSubtreeIfNeeded];
+    NSView *page = ViewWithIdentifier(settings.view, @"NotepadWhatsNew");
+    NSControl *version = SettingsControlInView(page, @"NotepadInstalledVersion");
+    NSButton *history = (NSButton *)SettingsControlInView(page, @"NotepadReleaseHistory");
+    Expect(picker.hidden && page && !page.hiddenOrHasHiddenAncestor &&
+           [version.stringValue hasPrefix:@"Notepad"] && SettingsControlIsVisible(history),
+           @"The wide What’s New section shows version information and the release history action.");
+    Expect(SettingsHasVisibleLabel(page, @"Release notes are unavailable for this build.") &&
+           [history.title isEqualToString:@"View release history"] &&
+           !SettingsControlInView(page, @"NotepadReleaseSettingLink"),
+           @"A build without bundled notes shows a useful fallback and retains release history.");
+
+    [window setContentSize:NSMakeSize(330, 300)];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(!picker.hidden && picker.indexOfSelectedItem == whatsNew && !page.hiddenOrHasHiddenAncestor,
+           @"Resizing to compact Settings keeps the selected What’s New page.");
+    [picker selectItemAtIndex:editing];
+    [picker sendAction:picker.action to:picker.target];
+    Expect(!ViewWithIdentifier(settings.view, @"NotepadWhatsNew"),
+           @"The compact picker can leave the release notes section.");
+    [picker selectItemAtIndex:whatsNew];
+    [picker sendAction:picker.action to:picker.target];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(ViewWithIdentifier(settings.view, @"NotepadWhatsNew") == page && !history.hiddenOrHasHiddenAncestor,
+           @"The compact picker can reopen the same What’s New page and its history action.");
+
+    [window makeFirstResponder:nil];
+    [window close];
+    [defaults removePersistentDomainForName:suite];
+    puts("PASS Settings What's New");
 }
 
 static void TestSettingsSearch(void) {
@@ -2503,6 +2599,8 @@ int main(void) {
         TestChecklistDragSetting();
         TestTabSidebarSettings();
         TestSettingsSearch();
+        TestReleaseNotes();
+        TestSettingsWhatsNew();
         TestTabStripLayout();
         TestTabSidebarLayout();
         TestNoteSearchLayout();

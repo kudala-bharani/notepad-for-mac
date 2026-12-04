@@ -28,6 +28,7 @@ test_build_directory="${repository_directory}/build/tests"
     "${repository_directory}/Sources/NoteSearchResults.m" \
     "${repository_directory}/Sources/NoteSearchPopup.m" \
     "${repository_directory}/Sources/FeatureOverview.m" \
+    "${repository_directory}/Sources/ReleaseNotes.m" \
     -framework AppKit -framework Foundation -framework QuartzCore \
     -o "${test_build_directory}/NotepadTests"
 

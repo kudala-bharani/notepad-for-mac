@@ -89,6 +89,14 @@ sparkle_framework="${frameworks}/Sparkle.framework"
 /bin/cp "${project_directory}/Resources/Assets.car" "${project_directory}/Resources/Notepad.icns" \
     "${staged_app}/Contents/Resources/"
 
+bundle_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${staged_app}/Contents/Info.plist")"
+if [[ "$bundle_version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+    release_notes="${project_directory}/Resources/ReleaseNotes/${bundle_version}.md"
+    if [[ -f "$release_notes" ]]; then
+        /bin/cp "$release_notes" "${staged_app}/Contents/Resources/ReleaseNotes.md"
+    fi
+fi
+
 /usr/bin/xcrun --sdk macosx clang \
     "${compiler_flags[@]}" \
     "${project_directory}/Sources/main.m" "${project_directory}/Sources/SessionStore.m" \
@@ -101,6 +109,7 @@ sparkle_framework="${frameworks}/Sparkle.framework"
     "${project_directory}/Sources/NoteSearch.m" "${project_directory}/Sources/NoteSearchResults.m" \
     "${project_directory}/Sources/NoteSearchPopup.m" \
     "${project_directory}/Sources/FeatureOverview.m" \
+    "${project_directory}/Sources/ReleaseNotes.m" \
     -F "$frameworks" -framework AppKit -framework Foundation -framework QuartzCore -framework Sparkle \
     -Wl,-rpath,@executable_path/../Frameworks \
     -o "${staged_app}/Contents/MacOS/Notepad"
