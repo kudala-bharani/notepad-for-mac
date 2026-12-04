@@ -770,9 +770,13 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (handleShowingUpdate) return;
 
     NSString *label = [NSString stringWithFormat:@"Show Notepad %@ update", update.displayVersionString];
-    NSButton *button = IconButton(@"arrow.down.circle", label, self.updaterController, @selector(checkForUpdates:));
+    NSButton *button = IconButton(@"arrow.down.circle.fill", label, self.updaterController, @selector(checkForUpdates:));
+    NSImageSymbolConfiguration *symbol = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightSemibold];
+    button.image = [button.image imageWithSymbolConfiguration:symbol];
+    button.image.template = YES;
+    button.contentTintColor = NSColor.systemBlueColor;
     button.accessibilityIdentifier = @"NotepadUpdateButton";
-    button.frame = NSMakeRect(0, 0, 34, 24);
+    button.frame = NSMakeRect(0, 0, 44, 28);
 
     NSTitlebarAccessoryViewController *accessory = [[NSTitlebarAccessoryViewController alloc] init];
     accessory.layoutAttribute = NSLayoutAttributeRight;
