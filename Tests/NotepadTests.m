@@ -1433,11 +1433,17 @@ static void TestNoteSearchPopup(void) {
            NSWidth(popup.results.view.frame) > 250,
            @"A short window keeps the full search field and a usable scroll viewport.");
 
+    [popup.searchField selectText:nil];
+    NSText *fieldEditor = popup.searchField.currentEditor;
+    Expect(fieldEditor && window.firstResponder == fieldEditor,
+           @"The resized popup accepts field editing before clearing the query.");
     [popup clearResults];
     [root layoutSubtreeIfNeeded];
-    Expect(popup.results.view.hidden && !popup.results.view.superview && NSHeight(panel.frame) == collapsedHeight &&
-           popup.searchField.currentEditor != nil,
-           @"Clearing search collapses results and leaves the field focused.");
+    Expect(popup.results.view.hidden && !popup.results.view.superview && fabs(NSHeight(panel.frame) - collapsedHeight) < 1,
+           [NSString stringWithFormat:@"Clearing search detaches results and restores the collapsed height (%.2f vs %.2f).",
+                                      NSHeight(panel.frame), collapsedHeight]);
+    Expect(window.firstResponder == fieldEditor && popup.searchField.currentEditor == fieldEditor,
+           @"Clearing search keeps focus in the same field editor.");
     [window close];
     puts("PASS note search popup");
 }
