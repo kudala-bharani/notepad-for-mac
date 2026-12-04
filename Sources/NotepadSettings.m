@@ -17,6 +17,7 @@ NSString *const NPRestoreTabsDefaultsKey = @"NotepadRestoreTabs";
 NSString *const NPAlwaysShowTabsDefaultsKey = @"NotepadAlwaysShowTabs";
 NSString *const NPShowTabsInSidebarDefaultsKey = @"NotepadShowTabsInSidebar";
 NSString *const NPDragToReorderTabsDefaultsKey = @"NotepadDragToReorderTabs";
+NSString *const NPSearchAcrossNotesDefaultsKey = @"NotepadSearchAcrossNotes";
 NSString *const NPSpellCheckDefaultsKey = @"NotepadSpellCheck";
 NSString *const NPClickablePastedURLsDefaultsKey = @"NotepadClickablePastedURLs";
 NSString *const NPKanbanEnabledDefaultsKey = @"NotepadKanbanEnabled";
@@ -177,6 +178,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPAlwaysShowTabsDefaultsKey: @NO,
         NPShowTabsInSidebarDefaultsKey: @NO,
         NPDragToReorderTabsDefaultsKey: @NO,
+        NPSearchAcrossNotesDefaultsKey: @NO,
         NPSpellCheckDefaultsKey: @NO,
         NPClickablePastedURLsDefaultsKey: @NO,
         NPKanbanEnabledDefaultsKey: @NO,
@@ -833,12 +835,13 @@ static void StyleSettingsCategory(NSTableCellView *cell, BOOL selected) {
     NPSettingsToggle *showTabs = [self switchWithKey:NPAlwaysShowTabsDefaultsKey];
     NPSettingsToggle *reorderTabs = [self switchWithKey:NPDragToReorderTabsDefaultsKey];
     NPSettingsToggle *sidebarTabs = [self switchWithKey:NPShowTabsInSidebarDefaultsKey];
+    NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
     NPSettingsToggle *customTheme = [self switchWithKey:NPCustomThemeEnabledDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
     showTabs.toolTip = @"The tab bar still appears when more than one tab is open.";
     self.topTabSwitches = @[showTabs, reorderTabs];
     self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch,
-                             spellCheck, pastedURLs, restore, showTabs, reorderTabs, sidebarTabs, customTheme, kanban];
+                             spellCheck, pastedURLs, restore, showTabs, reorderTabs, sidebarTabs, searchNotes, customTheme, kanban];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
 
@@ -867,6 +870,7 @@ static void StyleSettingsCategory(NSTableCellView *cell, BOOL selected) {
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
                 SettingsRow(@"rectangle.topthird.inset.filled", @"Always show the tab bar", @"Keep the top tab bar visible with a single note.", showTabs),
                 SettingsRow(@"arrow.left.arrow.right", @"Drag to reorder tabs", @"Hold a tab title briefly, then drag it.", reorderTabs),
+                SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⇧⌘F.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
             ]),
         ]],

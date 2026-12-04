@@ -71,6 +71,7 @@
     NPTabScroller *_scroller;
     NSButton *_newTabButton;
     NSButton *_allTabsButton;
+    NSSearchField *_searchField;
     NSArray<NSView *> *_utilityTabs;
     __weak NSView *_selectedTab;
     __weak NSView *_draggedTab;
@@ -108,6 +109,14 @@
         _allTabsButton.bordered = NO;
         _allTabsButton.hidden = YES;
         [self addSubview:_allTabsButton];
+        _searchField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
+        _searchField.controlSize = NSControlSizeSmall;
+        _searchField.placeholderString = @"Search notes";
+        _searchField.accessibilityLabel = @"Search notes";
+        _searchField.identifier = @"NotepadNoteSearchField";
+        _searchField.accessibilityIdentifier = _searchField.identifier;
+        _searchField.hidden = YES;
+        [self addSubview:_searchField];
         _insertionIndicator = [[NSBox alloc] initWithFrame:NSZeroRect];
         _insertionIndicator.boxType = NSBoxCustom;
         _insertionIndicator.borderWidth = 0;
@@ -126,6 +135,10 @@
     return _scroller.documentView;
 }
 
+- (NSSearchField *)searchField {
+    return _searchField;
+}
+
 - (NSSize)intrinsicContentSize {
     if (self.showsTabsInSidebar) return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
     return NSMakeSize(NSViewNoIntrinsicMetric, 40);
@@ -136,6 +149,13 @@
     _showsTabsInSidebar = showsTabsInSidebar;
     _scroller.hasVerticalScroller = showsTabsInSidebar;
     [self invalidateIntrinsicContentSize];
+    [self fitTabs];
+}
+
+- (void)setShowsNoteSearch:(BOOL)showsNoteSearch {
+    if (_showsNoteSearch == showsNoteSearch) return;
+    _showsNoteSearch = showsNoteSearch;
+    _searchField.hidden = !showsNoteSearch;
     [self fitTabs];
 }
 
@@ -189,7 +209,8 @@
     NSRect row = [self visibleTabRow];
     NSRect dropArea = NSMakeRect(NSMinX(self.bounds), NSMinY(row), NSWidth(self.bounds), NSHeight(row));
     if (!NSPointInRect(point, dropArea) || NSPointInRect(point, _newTabButton.frame) ||
-        (!_allTabsButton.hidden && NSPointInRect(point, _allTabsButton.frame))) return NSNotFound;
+        (!_allTabsButton.hidden && NSPointInRect(point, _allTabsButton.frame)) ||
+        (self.showsNoteSearch && NSPointInRect(point, _searchField.frame))) return NSNotFound;
     CGFloat documentX = [self.tabDocument convertPoint:point fromView:self].x;
     // Hit-test the original slots so moving a neighbor cannot move the drop threshold.
     NSArray<NSView *> *tabs = _dragTabs ?: self.tabDocument.subviews;
@@ -403,6 +424,11 @@
     NSSize size = self.bounds.size;
     _newTabButton.frame = NSMakeRect(MAX(0, size.width - inset - buttonWidth),
                                      MAX(0, size.height - buttonHeight - 4), buttonWidth, buttonHeight);
+    if (self.showsNoteSearch) {
+        const CGFloat searchHeight = 24, searchGap = 4;
+        _searchField.frame = NSMakeRect(inset, NSMidY(_newTabButton.frame) - searchHeight / 2,
+                                       MAX(0, NSMinX(_newTabButton.frame) - inset - searchGap), searchHeight);
+    }
     _scroller.frame = NSMakeRect(inset, inset, MAX(0, size.width - 2 * inset),
                                  MAX(0, size.height - toolbarHeight - inset));
 
@@ -455,7 +481,11 @@
     NSArray<NSView *> *tabs = self.tabDocument.subviews;
     NSUInteger count = tabs.count;
     CGFloat gaps = gap * (count ? count - 1 : 0);
-    CGFloat available = MAX(0, NSWidth(self.bounds) - leading - buttonGap - buttonWidth - trailing);
+    CGFloat width = NSWidth(self.bounds);
+    // Leave room for tabs and their overflow controls at the minimum window width.
+    CGFloat searchWidth = self.showsNoteSearch ? MIN(160, floor(width * 0.38)) : 0;
+    CGFloat searchRoom = self.showsNoteSearch ? searchWidth + buttonGap : 0;
+    CGFloat available = MAX(0, width - leading - buttonGap - buttonWidth - trailing - searchRoom);
     BOOL overflows = count > 0 && minimumWidth * count + gaps > available;
     if (overflows) available = MAX(0, available - buttonGap - buttonWidth);
     CGFloat usable = MAX(0, available - gaps);
@@ -481,5 +511,10 @@
     _newTabButton.frame = NSMakeRect(leading + viewport + buttonGap, centerY - 15, buttonWidth, 30);
     _allTabsButton.frame = NSOffsetRect(_newTabButton.frame, buttonWidth + buttonGap, 0);
     _allTabsButton.hidden = !overflows;
+    if (self.showsNoteSearch) {
+        const CGFloat searchHeight = 24;
+        _searchField.frame = NSMakeRect(width - trailing - searchWidth, centerY - searchHeight / 2,
+                                       searchWidth, searchHeight);
+    }
 }
 @end
