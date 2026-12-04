@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <Sparkle/Sparkle.h>
 #import "EditorTypography.h"
+#import "FeatureOverview.h"
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
 #import "NoteSearchPopup.h"
@@ -115,6 +116,8 @@ static NSDate *FileModificationDate(NSURL *url) {
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *topTabLayout;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *sidebarTabLayout;
 @property (nonatomic, strong) NSBox *tabBarBackground;
+@property (nonatomic, strong) NPFeatureOverview *featureOverview;
+@property (nonatomic) BOOL showsFeatureOverviewOnLaunch;
 @property (nonatomic, strong) NPSettingsViewController *settingsController;
 @property (nonatomic, strong) NPTab *settingsTab;
 @property (nonatomic, strong) NPTab *kanbanTab;
@@ -217,20 +220,25 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (instancetype)init {
     self = [super init];
     if (self) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSString *bundleIdentifier = NSBundle.mainBundle.bundleIdentifier;
+        BOOL hasPriorPreferences = bundleIdentifier && [defaults persistentDomainForName:bundleIdentifier].count > 0;
         _sessionURL = NPSession.defaultURL;
+        BOOL hasPriorSession = [NSFileManager.defaultManager fileExistsAtPath:_sessionURL.path];
         NSError *error = nil;
         _session = [NPSession loadFromURL:_sessionURL error:&error];
         if (!_session) {
             _session = [[NPSession alloc] init];
             _loadError = error;
         }
+        _showsFeatureOverviewOnLaunch = !hasPriorSession && !hasPriorPreferences && !_loadError;
         _tabViews = [NSMutableDictionary dictionary];
         _editors = [NSMutableDictionary dictionary];
         _pendingOpenPaths = [NSMutableArray array];
         _updaterController = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO
                                                                           updaterDelegate:nil
                                                                         userDriverDelegate:self];
-        NPRegisterSettingsDefaults(NSUserDefaults.standardUserDefaults);
+        NPRegisterSettingsDefaults(defaults);
         [self readSettings];
         if (self.restoresTabs) {
             NSString *selectedID = _session.selectedID;
@@ -347,6 +355,21 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self updateFormattingMenus];
 }
 
+- (void)showFeatureOverview {
+    __weak NPApp *app = self;
+    self.featureOverview = [[NPFeatureOverview alloc] initWithStartWriting:^{
+        NPApp *current = app;
+        [current selectNote:[current lastSelectedNote]];
+    }];
+    [self showUtilityView:self.featureOverview.view sender:nil];
+    [self.window makeFirstResponder:self.featureOverview.startWritingButton];
+}
+
+- (void)dismissFeatureOverview {
+    [self.featureOverview.view removeFromSuperview];
+    self.featureOverview = nil;
+}
+
 - (void)showSettings:(id)sender {
     if (!self.window) return;
     if (!self.settingsController) {
@@ -372,6 +395,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self dismissNoteSearch];
     if (!view.superview) {
         [self.window makeFirstResponder:nil];
+        if (view != self.featureOverview.view) [self dismissFeatureOverview];
         if (self.visibleNote) [self.editors[self.visibleNote.identifier] removeFromSuperview];
         [self.settingsController.view removeFromSuperview];
         [self.kanbanView removeFromSuperview];
@@ -746,6 +770,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSArray<NSString *> *paths = [self.pendingOpenPaths copy];
         [self.pendingOpenPaths removeAllObjects];
         [self application:NSApp openFiles:paths];
+    } else if (self.showsFeatureOverviewOnLaunch) {
+        [self showFeatureOverview];
     }
     [self.updaterController startUpdater];
     SPUUpdater *updater = self.updaterController.updater;
@@ -944,6 +970,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL changed = self.visibleNote != note;
     if (changed) {
         [self.window makeFirstResponder:nil];
+        [self dismissFeatureOverview];
         if (self.visibleNote) [self.editors[self.visibleNote.identifier] removeFromSuperview];
         [self.settingsController.view removeFromSuperview];
         [self.kanbanView removeFromSuperview];
@@ -1039,7 +1066,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)closeTab:(id)sender {
-    if (self.visibleNote) [self closeNote:self.visibleNote];
+    if (self.featureOverview) [self selectNote:[self lastSelectedNote]];
+    else if (self.visibleNote) [self closeNote:self.visibleNote];
     else if (self.kanbanView.superview) [self closeKanbanTab];
     else if (self.settingsTab) [self closeSettingsTab];
 }
@@ -1372,6 +1400,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self.window makeFirstResponder:nil];
     if ([self saveSessionShowingError:YES]) return NSTerminateNow;
     if (self.visibleNote) [self.window makeFirstResponder:self.editors[self.visibleNote.identifier].documentView];
+    else if (self.featureOverview) [self.window makeFirstResponder:self.featureOverview.startWritingButton];
     else [self.settingsController focusSelectedCategory];
     return NSTerminateCancel;
 }
