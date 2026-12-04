@@ -1445,6 +1445,7 @@ static void TestNoteSearchPopup(void) {
            @"Clearing search detaches results and leaves only the field and its padding.");
     Expect(window.firstResponder == fieldEditor && popup.searchField.currentEditor == fieldEditor,
            @"Clearing search keeps focus in the same field editor.");
+    [window makeFirstResponder:nil];
     [window close];
     puts("PASS note search popup");
 }
@@ -1850,13 +1851,18 @@ static void TestSettingsSearch(void) {
     Expect([editor isKindOfClass:NSTextView.class] && window.firstResponder == editor,
            @"The Settings search action focuses the field editor.");
     [editor insertText:@"  SpElL  " replacementRange:NSMakeRange(0, 0)];
-    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
-    [window.contentView layoutSubtreeIfNeeded];
+    NSString *resultsHeading = @"Settings matching “SpElL”";
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+    while (!SettingsHasVisibleLabel(settings.view, resultsHeading) && deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.025]];
+        [window.contentView layoutSubtreeIfNeeded];
+    }
     NSButton *spelling = SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey);
     Expect(spelling == originalSpelling && !spelling.hiddenOrHasHiddenAncestor &&
            SettingsBreadcrumbInView(settings.view, @"Editing › Writing") &&
-           SettingsHasVisibleLabel(settings.view, @"Settings matching “SpElL”"),
-           @"Live, case-insensitive matching presents the existing spelling control and its breadcrumb.");
+           SettingsHasVisibleLabel(settings.view, resultsHeading),
+           [NSString stringWithFormat:@"Live search should show the spelling control and breadcrumb (field “%@”, editor “%@”).",
+                                      search.stringValue, editor.string]);
     [editor doCommandBySelector:@selector(insertNewline:)];
     Expect(picker.indexOfSelectedItem == tabs && search.stringValue.length > 0 &&
            SettingsBreadcrumbInView(settings.view, @"Editing › Writing"),
