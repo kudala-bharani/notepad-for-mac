@@ -6,7 +6,7 @@ I missed Windows Notepad after switching to a Mac, so I built the notepad I want
 
 Notepad for Mac is a native macOS app for quick notes and plain-text files. Write in a simple editor, open a tab when you need another note, and turn on writing tools in Settings when you want them.
 
-**[Download Notepad 1.7.6 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.6-preview/Notepad-1.7.6.dmg)**
+**[Download Notepad 1.7.7 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.7-preview/Notepad-1.7.7.dmg)**
 
 macOS 13 Ventura or later · Apple silicon and Intel · [Installation instructions](#install) · [Website](https://kudala-bharani.github.io/notepad-for-mac/)
 
@@ -62,7 +62,7 @@ Notepad runs on macOS 13 Ventura or later. The public disk image is signed with 
 
 ### Install from a disk image
 
-1. Use the download link above, or open the [1.7.6 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.7.6-preview) and click **Notepad-1.7.6.dmg** under **Assets**.
+1. Use the download link above, or open the [1.7.7 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.7.7-preview) and click **Notepad-1.7.7.dmg** under **Assets**.
 2. Double-click the `.dmg` in Finder. Drag **Notepad** onto the **Applications** shortcut in the window.
 3. Eject the disk image in Finder, then open **Notepad** from Applications. You can delete the downloaded disk image after that.
 
