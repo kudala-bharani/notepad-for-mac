@@ -8,7 +8,7 @@ Notepad for Mac is a native macOS app for quick notes and plain-text files. Writ
 
 **[Download Notepad 1.7.6 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.6-preview/Notepad-1.7.6.dmg)**
 
-macOS 13 Ventura or later · Apple silicon and Intel · [Installation instructions](#install)
+macOS 13 Ventura or later · Apple silicon and Intel · [Installation instructions](#install) · [Website](https://kudala-bharani.github.io/notepad-for-mac/)
 
 This started as something I built for myself. I’m sharing it for anyone who wants the same experience, and anyone who wants to help improve it. Bug reports, feature ideas, and pull requests are welcome.
 
