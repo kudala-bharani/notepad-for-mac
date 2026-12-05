@@ -20,8 +20,10 @@ if ! /usr/bin/xcode-select -p >/dev/null 2>&1 ||
     fail 'Install Apple Command Line Tools with xcode-select --install, then run this build again.'
 fi
 
+architectures=("$(/usr/bin/uname -m)")
 compiler_flags=(-fobjc-arc -fblocks -O2 -Wall -mmacosx-version-min=13.0)
 if [[ "${1:-}" == --universal ]]; then
+    architectures=(arm64 x86_64)
     compiler_flags+=(-arch arm64 -arch x86_64)
     shift
 fi
@@ -85,6 +87,7 @@ sparkle_framework="${frameworks}/Sparkle.framework"
 /bin/mkdir -p "${staged_app}/Contents/MacOS" "${staged_app}/Contents/Resources" "$frameworks"
 /usr/bin/tar -xf "$sparkle_archive" -C "$frameworks" ./Sparkle.framework
 /usr/bin/tar -xOf "$sparkle_archive" ./LICENSE > "${staged_app}/Contents/Resources/Sparkle-LICENSE.txt"
+/bin/cp "${project_directory}/Resources/Search-LICENSE.txt" "${staged_app}/Contents/Resources/"
 /bin/cp "${project_directory}/Resources/Info.plist" "${staged_app}/Contents/Info.plist"
 /bin/cp "${project_directory}/Resources/Assets.car" "${project_directory}/Resources/Notepad.icns" \
     "${staged_app}/Contents/Resources/"
@@ -97,8 +100,12 @@ if [[ "$bundle_version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
     fi
 fi
 
+chrome_build="${staging_directory}/chrome"
+swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swiftc)")/../lib/swift/macosx"
+/bin/bash "${project_directory}/scripts/build-chrome.sh" "$chrome_build" "${architectures[@]}"
+
 /usr/bin/xcrun --sdk macosx clang \
-    "${compiler_flags[@]}" \
+    "${compiler_flags[@]}" -I "$chrome_build" \
     "${project_directory}/Sources/main.m" "${project_directory}/Sources/SessionStore.m" \
     "${project_directory}/Sources/NotepadSettings.m" \
     "${project_directory}/Sources/SettingsSearchField.m" \
@@ -110,7 +117,9 @@ fi
     "${project_directory}/Sources/NoteSearchPopup.m" \
     "${project_directory}/Sources/FeatureOverview.m" \
     "${project_directory}/Sources/ReleaseNotes.m" \
-    -F "$frameworks" -framework AppKit -framework Foundation -framework QuartzCore -framework Sparkle \
+    "$chrome_build/NotepadChrome.o" -L /usr/lib/swift -L "$swift_libraries" \
+    -F "$frameworks" -framework AppKit -framework Foundation -framework QuartzCore -framework Sparkle -framework SwiftUI \
+    -Wl,-rpath,/usr/lib/swift \
     -Wl,-rpath,@executable_path/../Frameworks \
     -o "${staged_app}/Contents/MacOS/Notepad"
 

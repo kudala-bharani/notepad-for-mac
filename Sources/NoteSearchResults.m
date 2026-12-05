@@ -1,4 +1,5 @@
 #import "NoteSearchResults.h"
+#import "Appearance.h"
 
 @interface NPNoteSearchResultRow : NSObject
 @property (nonatomic, strong) NPNoteSearchGroup *group;
@@ -48,10 +49,10 @@
     scroll.documentView = self.table;
     NSBox *surface = [[NSBox alloc] initWithFrame:scroll.frame];
     surface.boxType = NSBoxCustom;
-    surface.cornerRadius = 8;
+    surface.cornerRadius = 9;
     surface.borderWidth = 1;
-    surface.borderColor = NSColor.separatorColor;
-    surface.fillColor = NSColor.controlBackgroundColor;
+    surface.borderColor = NPAppearanceGray(0.91, 0.20);
+    surface.fillColor = NPAppearanceGray(0.985, 0.125);
     surface.contentViewMargins = NSMakeSize(1, 1);
     surface.contentView = scroll;
     self.view = surface;
@@ -96,14 +97,14 @@
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)index {
     NPNoteSearchResultRow *row = self.rows.count ? self.rows[index] : nil;
     NSString *title = row.match.excerpt ?: row.group.title ?: @"No matching notes";
-    NSFont *font = [NSFont systemFontOfSize:13 weight:row && !row.match ? NSFontWeightSemibold : NSFontWeightRegular];
+    NSFont *font = [NSFont systemFontOfSize:12.5 weight:row && !row.match ? NSFontWeightSemibold : NSFontWeightRegular];
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] initWithString:title
         attributes:@{NSFontAttributeName: font}];
     NSRange matchRange = row.match ? row.match.excerptMatchRange :
         (row ? row.group.titleMatchRange : NSMakeRange(NSNotFound, 0));
     if (matchRange.location != NSNotFound && matchRange.length) {
         [content addAttributes:@{
-            NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightBold],
+            NSFontAttributeName: [NSFont systemFontOfSize:12.5 weight:NSFontWeightBold],
             NSBackgroundColorAttributeName: [NSColor.controlAccentColor colorWithAlphaComponent:0.22],
         } range:matchRange];
     }

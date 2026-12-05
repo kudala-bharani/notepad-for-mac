@@ -1,4 +1,5 @@
 #import "NoteSearchPopup.h"
+#import "Appearance.h"
 
 @interface NPNoteSearchPopup ()
 @property (nonatomic, strong, readwrite) NSSearchField *searchField;
@@ -15,7 +16,8 @@
     if (self) {
         _searchField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
         _searchField.controlSize = NSControlSizeLarge;
-        _searchField.font = [NSFont systemFontOfSize:18];
+        _searchField.font = [NSFont systemFontOfSize:15.5];
+        _searchField.textColor = NPAppearanceGray(0.09, 0.93);
         _searchField.placeholderString = @"Search across notes";
         _searchField.accessibilityLabel = @"Search across notes";
         _searchField.identifier = @"NotepadNoteSearchField";
@@ -30,14 +32,14 @@
     NSBox *panel = [[NSBox alloc] initWithFrame:NSZeroRect];
     panel.identifier = @"NotepadNoteSearchPopup";
     panel.boxType = NSBoxCustom;
-    panel.cornerRadius = 15;
+    panel.cornerRadius = 14;
     panel.borderWidth = 1;
-    panel.borderColor = NSColor.separatorColor;
-    panel.fillColor = NSColor.windowBackgroundColor;
+    panel.borderColor = NPAppearanceGray(0.91, 0.20);
+    panel.fillColor = NPAppearanceGray(1, 0.11);
     panel.contentViewMargins = NSZeroSize;
 
     NSShadow *shadow = [[NSShadow alloc] init];
-    shadow.shadowColor = [NSColor.blackColor colorWithAlphaComponent:0.28];
+    shadow.shadowColor = [NSColor.blackColor colorWithAlphaComponent:0.16];
     shadow.shadowOffset = NSMakeSize(0, -8);
     shadow.shadowBlurRadius = 24;
     panel.shadow = shadow;

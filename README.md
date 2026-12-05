@@ -38,8 +38,9 @@ Use **Add Card** to write a plain-text card in any column. Drag a card to reorde
 
 ### Tabs & Drafts
 
-- **Show tabs in a sidebar** lists tabs on the left. The top tab bar shrinks tabs as space runs out. Use **All Tabs** to find a tab when the bar fills up.
-- **Always show the tab bar** keeps the top bar visible even with a single note. With **Drag to reorder tabs** enabled, drag a tab’s title left or right to move it. Nearby tabs slide aside, and Notepad saves the new order with your drafts. Both settings are available in the top tab bar layout.
+- **Show tabs in a sidebar** lists tabs on the left. Drag the sidebar’s right edge to resize it, or double-click the edge to reset its width. The top tab bar shrinks tabs as space runs out. Use **All Tabs** to find a tab when the bar fills up.
+- **Always show the tab bar** is on by default so you can click **New Tab** even with a single note.
+- **Drag to reorder tabs** lets you drag a note left or right in the top bar, or up or down in the sidebar. Nearby tabs slide aside, and Notepad saves the new order with your drafts.
 - **Restore tabs and drafts on launch** is on by default and reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
 - **Search across notes** adds a magnifying-glass button to the tab bar or sidebar. Click it or press **⇧⌘F** to open the centered search panel. Results are grouped by note and highlight matches in titles and sentences. Click a result, or use the arrow keys and **Return** to jump to the match. **⌘F** finds text in the current note.
 
