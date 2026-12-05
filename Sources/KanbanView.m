@@ -1,4 +1,5 @@
 #import "KanbanView.h"
+#import "Appearance.h"
 #import "KanbanBoard.h"
 #include <math.h>
 
@@ -17,7 +18,7 @@ static NSBox *BoardSurface(NSColor *color, CGFloat radius) {
     NSBox *box = [[NSBox alloc] initWithFrame:NSZeroRect];
     box.boxType = NSBoxCustom;
     box.borderWidth = 1;
-    box.borderColor = NSColor.separatorColor;
+    box.borderColor = NPAppearanceGray(0.91, 0.20);
     box.cornerRadius = radius;
     box.fillColor = color;
     box.contentViewMargins = NSZeroSize;
@@ -117,7 +118,7 @@ static void FillSurface(NSBox *box, NSView *view) {
 
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:self.bounds];
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    scroll.backgroundColor = NSColor.windowBackgroundColor;
+    scroll.backgroundColor = NPAppearanceGray(1, 0.11);
     scroll.hasVerticalScroller = YES;
     scroll.scrollerStyle = NSScrollerStyleOverlay;
     scroll.autohidesScrollers = YES;
@@ -177,7 +178,7 @@ static void FillSurface(NSBox *box, NSView *view) {
         [header.widthAnchor constraintEqualToAnchor:body.widthAnchor constant:-24].active = YES;
         [cards.widthAnchor constraintEqualToAnchor:header.widthAnchor].active = YES;
 
-        NSBox *panel = BoardSurface(NSColor.controlBackgroundColor, 10);
+        NSBox *panel = BoardSurface(NPAppearanceGray(0.985, 0.125), 11);
         panel.identifier = [NSString stringWithFormat:@"NotepadKanbanColumn%lu", (unsigned long)column];
         FillSurface(panel, body);
         [_columns addArrangedSubview:panel];
@@ -232,11 +233,11 @@ static void FillSurface(NSBox *box, NSView *view) {
 - (NSView *)cardWithText:(NSString *)text column:(NPKanbanColumn)column row:(NSUInteger)row {
     NSString *suffix = [NSString stringWithFormat:@"%lu-%lu", (unsigned long)column, (unsigned long)row];
     NSIndexPath *position = CardPosition(column, row);
-    NSBox *card = BoardSurface(NSColor.textBackgroundColor, 8);
+    NSBox *card = BoardSurface(NPAppearanceGray(1, 0.11), 9);
     card.identifier = [@"NotepadKanbanCard" stringByAppendingString:suffix];
 
     NSTextField *label = [NSTextField wrappingLabelWithString:text];
-    label.font = [NSFont systemFontOfSize:13];
+    label.font = [NSFont systemFontOfSize:12.5];
     label.maximumNumberOfLines = 3;
     label.accessibilityElement = NO;
     label.translatesAutoresizingMaskIntoConstraints = NO;

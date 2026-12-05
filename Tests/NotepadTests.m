@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <QuartzCore/CALayer.h>
 #import "EditorTypography.h"
 #import "FeatureOverview.h"
 #import "KanbanBoard.h"
@@ -59,6 +60,16 @@ static void Expect(BOOL condition, NSString *message) {
 - (void)updateTabDragAtPoint:(NSPoint)point;
 - (void)finishTabDragAtPoint:(NSPoint)point;
 - (BOOL)usesReducedTabMotion;
+@end
+
+@interface TabHoverTestWindow : NSWindow
+@property (nonatomic) NSPoint testPointer;
+@property (nonatomic) BOOL testKeyWindow;
+@end
+
+@implementation TabHoverTestWindow
+- (BOOL)isKeyWindow { return self.testKeyWindow; }
+- (NSPoint)mouseLocationOutsideOfEventStream { return self.testPointer; }
 @end
 
 @interface MotionTestTabStrip : NPTabStrip
@@ -896,10 +907,9 @@ static void TestSettingsDefaults(void) {
     NPRegisterSettingsDefaults(defaults);
     Expect(![defaults boolForKey:NPMarkdownDefaultsKey] && ![defaults boolForKey:NPCheckboxesDefaultsKey] &&
            ![defaults boolForKey:NPSortCompletedDefaultsKey] &&
-           ![defaults boolForKey:NPAlwaysShowTabsDefaultsKey] && ![defaults boolForKey:NPSpellCheckDefaultsKey] &&
+           ![defaults boolForKey:NPSpellCheckDefaultsKey] &&
            [[defaults objectForKey:NPReorderChecklistItemsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
-           [[defaults objectForKey:NPDragToReorderTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPKanbanEnabledDefaultsKey] isEqual:@NO],
@@ -910,15 +920,27 @@ static void TestSettingsDefaults(void) {
     Expect([defaults boolForKey:NPRestoreTabsDefaultsKey] &&
            ![defaults persistentDomainForName:suite][NPRestoreTabsDefaultsKey],
            @"Automatic tab restore is on when there is no saved preference.");
+    Expect([defaults boolForKey:NPDragToReorderTabsDefaultsKey] &&
+           ![defaults persistentDomainForName:suite][NPDragToReorderTabsDefaultsKey],
+           @"Tab dragging is on when there is no saved preference.");
+    Expect([defaults boolForKey:NPAlwaysShowTabsDefaultsKey] &&
+           ![defaults persistentDomainForName:suite][NPAlwaysShowTabsDefaultsKey],
+           @"The top tab bar is visible with one tab when there is no saved preference.");
 
     [defaults setBool:NO forKey:NPRestoreTabsDefaultsKey];
+    [defaults setBool:NO forKey:NPDragToReorderTabsDefaultsKey];
+    [defaults setBool:NO forKey:NPAlwaysShowTabsDefaultsKey];
     NSUserDefaults *reopened = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NPRegisterSettingsDefaults(reopened);
-    Expect(![reopened boolForKey:NPRestoreTabsDefaultsKey],
-           @"Registering the defaults on relaunch preserves an explicit opt-out.");
+    Expect(![reopened boolForKey:NPRestoreTabsDefaultsKey] &&
+           ![reopened boolForKey:NPDragToReorderTabsDefaultsKey] &&
+           ![reopened boolForKey:NPAlwaysShowTabsDefaultsKey],
+           @"Registering the defaults on relaunch preserves explicit opt-outs.");
     [reopened removePersistentDomainForName:suite];
-    Expect([reopened boolForKey:NPRestoreTabsDefaultsKey],
-           @"Removing the saved preference restores the default.");
+    Expect([reopened boolForKey:NPRestoreTabsDefaultsKey] &&
+           [reopened boolForKey:NPDragToReorderTabsDefaultsKey] &&
+           [reopened boolForKey:NPAlwaysShowTabsDefaultsKey],
+           @"Removing saved preferences restores the defaults.");
     puts("PASS settings defaults");
 }
 
@@ -1532,6 +1554,12 @@ static void TestNoteSearchPopup(void) {
     puts("PASS note search popup");
 }
 
+static void SelectSettingsCategory(NPSettingsViewController *settings, NSString *title) {
+    NSPopUpButton *category = settings.categoryPicker;
+    [category selectItemWithTitle:title];
+    [category sendAction:category.action to:category.target];
+}
+
 static void TestKanbanSetting(void) {
     NSString *suite = NSUUID.UUID.UUIDString;
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -1540,6 +1568,7 @@ static void TestKanbanSetting(void) {
     NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
         settingsChanged:^{ changes++; } wordWrapChanged:^(BOOL wrap) {}];
     [settings refreshWithWordWrap:NO];
+    SelectSettingsCategory(settings, @"Editing");
     NSButton *toggle = SettingsSwitchInView(settings.view, NPKanbanEnabledDefaultsKey);
     Expect(toggle.enabled && toggle.state == NSControlStateValueOff,
            @"Editing settings offer the optional Kanban board switch with its default off.");
@@ -1568,9 +1597,7 @@ static BOOL IsOpaqueRGB(NSColor *color, CGFloat red, CGFloat green, CGFloat blue
 
 static void ShowAppearanceSettings(NPSettingsViewController *settings) {
     [settings refreshWithWordWrap:NO];
-    NSPopUpButton *category = settings.categoryPicker;
-    [category selectItemWithTitle:@"Appearance"];
-    [category sendAction:category.action to:category.target];
+    SelectSettingsCategory(settings, @"Appearance");
 }
 
 static void TestCustomThemeSettings(void) {
@@ -1735,6 +1762,7 @@ static void TestChecklistDragSetting(void) {
     NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
         settingsChanged:^{} wordWrapChanged:^(BOOL wrap){}];
     [settings refreshWithWordWrap:NO];
+    SelectSettingsCategory(settings, @"Editing");
     NSButton *checkboxes = SettingsSwitchInView(settings.view, NPCheckboxesDefaultsKey);
     NSButton *reorder = SettingsSwitchInView(settings.view, NPReorderChecklistItemsDefaultsKey);
     Expect(checkboxes != nil && reorder != nil && !reorder.enabled && reorder.state == NSControlStateValueOff,
@@ -1789,9 +1817,9 @@ static void TestTabSidebarSettings(void) {
     NSUserDefaults *reopened = [[NSUserDefaults alloc] initWithSuiteName:suite];
     Expect([reopened boolForKey:NPShowTabsInSidebarDefaultsKey] && changes == 1,
            @"Selecting the sidebar saves the preference and applies the settings change.");
-    Expect(!alwaysShow.enabled && !reorder.enabled && [reopened boolForKey:NPAlwaysShowTabsDefaultsKey] &&
+    Expect(!alwaysShow.enabled && reorder.enabled && [reopened boolForKey:NPAlwaysShowTabsDefaultsKey] &&
            [reopened boolForKey:NPDragToReorderTabsDefaultsKey],
-           @"Sidebar mode disables top bar controls while keeping their preferences.");
+           @"The sidebar keeps drag reordering available and remembers the top tab bar preference.");
     [window.contentView layoutSubtreeIfNeeded];
     [window setContentSize:NSMakeSize(723, 480)];
     [window.contentView layoutSubtreeIfNeeded];
@@ -1853,6 +1881,34 @@ static void TestTabSidebarSettings(void) {
     [searchNotes sendAction:searchNotes.action to:searchNotes.target];
     Expect(![reopened boolForKey:NPSearchAcrossNotesDefaultsKey] && changes == 5,
            @"Turning off search across notes saves and applies the preference from sidebar mode.");
+
+    window.contentViewController = nil;
+    [window setContentSize:NSMakeSize(1113, 480)];
+    NSView *host = window.contentView;
+    NSView *noteSidebar = [[NSView alloc] initWithFrame:NSZeroRect];
+    NSView *settingsPane = settings.view;
+    for (NSView *view in @[noteSidebar, settingsPane]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [host addSubview:view];
+    }
+    NSLayoutConstraint *savedSidebarWidth = [noteSidebar.widthAnchor constraintEqualToConstant:315];
+    savedSidebarWidth.priority = NSLayoutPriorityWindowSizeStayPut - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        savedSidebarWidth,
+        [noteSidebar.leadingAnchor constraintEqualToAnchor:host.leadingAnchor],
+        [noteSidebar.topAnchor constraintEqualToAnchor:host.topAnchor],
+        [noteSidebar.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+        [settingsPane.leadingAnchor constraintEqualToAnchor:noteSidebar.trailingAnchor],
+        [settingsPane.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-8],
+        [settingsPane.topAnchor constraintEqualToAnchor:host.topAnchor],
+        [settingsPane.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+    ]];
+    [host layoutSubtreeIfNeeded];
+    Expect(fabs(NSWidth(noteSidebar.frame) - 315) < 0.5 &&
+           fabs(NSWidth(settingsPane.frame) - 790) < 0.5 && category.hidden &&
+           !categoryList.hiddenOrHasHiddenAncestor,
+           @"Wide Settings fits within the editor and does not stretch the saved note sidebar width.");
+
     [window close];
     [defaults removePersistentDomainForName:suite];
     puts("PASS tab sidebar settings");
@@ -1962,10 +2018,9 @@ static void TestSettingsWhatsNew(void) {
     NSTableView *categoryList = settings.categoryList;
     NSInteger editing = [picker indexOfItemWithTitle:@"Editing"];
     NSInteger whatsNew = [picker indexOfItemWithTitle:@"What’s New"];
-    Expect(editing == 0 && whatsNew == 1 && categoryList.selectedRow == editing,
-           @"What’s New appears immediately after Editing while Editing remains the initial section.");
-    [categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:whatsNew] byExtendingSelection:NO];
-    [window.contentView layoutSubtreeIfNeeded];
+    Expect([picker.itemTitles isEqualToArray:@[@"What’s New", @"Editing", @"Tabs & Drafts", @"Appearance", @"Updates"]] &&
+           categoryList.selectedRow == whatsNew && picker.indexOfSelectedItem == whatsNew,
+           @"What’s New comes first and initially opens in Settings, followed by Editing and the other categories.");
     NSView *page = ViewWithIdentifier(settings.view, @"NotepadWhatsNew");
     NSControl *version = SettingsControlInView(page, @"NotepadInstalledVersion");
     NSButton *history = (NSButton *)SettingsControlInView(page, @"NotepadReleaseHistory");
@@ -1990,6 +2045,13 @@ static void TestSettingsWhatsNew(void) {
     [window.contentView layoutSubtreeIfNeeded];
     Expect(ViewWithIdentifier(settings.view, @"NotepadWhatsNew") == page && !history.hiddenOrHasHiddenAncestor,
            @"The compact picker can reopen the same What’s New page and its history action.");
+    [picker selectItemAtIndex:editing];
+    [picker sendAction:picker.action to:picker.target];
+    [window setContentSize:NSMakeSize(900, 480)];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(picker.hidden && categoryList.selectedRow == editing &&
+           SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey) != nil,
+           @"Returning to the Settings sidebar keeps the Editing category selected.");
 
     [window makeFirstResponder:nil];
     [window close];
@@ -2019,8 +2081,9 @@ static void TestSettingsSearch(void) {
     NSPopUpButton *picker = settings.categoryPicker;
     NSInteger tabs = [picker indexOfItemWithTitle:@"Tabs & Drafts"];
     NSInteger editing = [picker indexOfItemWithTitle:@"Editing"];
+    [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:editing] byExtendingSelection:NO];
     NSButton *originalSpelling = SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey);
-    Expect(originalSpelling && !originalSpelling.hiddenOrHasHiddenAncestor, @"Editing starts with its spelling switch.");
+    Expect(originalSpelling && !originalSpelling.hiddenOrHasHiddenAncestor, @"Editing shows its spelling switch.");
     [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:tabs] byExtendingSelection:NO];
 
     [settings focusSearch];
@@ -2134,6 +2197,7 @@ static void TestTabSidebarLayout(void) {
     window.releasedWhenClosed = NO;
     NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
     NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
+    strip.leadingReservedWidth = 100;
     strip.frame = NSMakeRect(0, 0, 680, 40);
     [window.contentView addSubview:strip];
     NSView *document = strip.tabDocument;
@@ -2167,9 +2231,9 @@ static void TestTabSidebarLayout(void) {
     NSRect startViewport = scroller.documentVisibleRect;
     Expect(NSContainsRect(NSInsetRect(startViewport, -0.5, -0.5), first.frame),
            @"The sidebar shows the selected note after switching layouts.");
-    NSPoint firstCenter = NSMakePoint(NSMidX(first.frame), NSMidY(first.frame));
-    Expect([strip insertionIndexAtPoint:[strip convertPoint:firstCenter fromView:document]] == NSNotFound,
-           @"The sidebar does not accept drops from the horizontal tab reordering gesture.");
+    NSPoint firstLeading = NSMakePoint(NSMidX(first.frame), NSMaxY(first.frame) - 2);
+    Expect([strip insertionIndexAtPoint:[strip convertPoint:firstLeading fromView:document]] == 0,
+           @"Vertical reordering uses the tab's top edge as its leading edge.");
     [strip updateLayoutWithUtilityTabs:@[settings] selectedTab:settings];
     NSRect endViewport = scroller.documentVisibleRect;
     Expect(fabs(NSMinY(startViewport) - NSMinY(endViewport)) > 1 &&
@@ -2240,6 +2304,8 @@ static void TestNoteSearchLayout(void) {
     add.bordered = NO;
     NSBezelStyle originalBezelStyle = add.bezelStyle;
     NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
+    strip.leadingReservedWidth = 100;
+    strip.trailingReservedWidth = 48;
     strip.frame = NSMakeRect(0, 0, 330, 40);
     [window.contentView addSubview:strip];
     NSView *document = strip.tabDocument;
@@ -2267,7 +2333,7 @@ static void TestNoteSearchLayout(void) {
            fabs(NSWidth(searchFrame) - NSWidth(add.frame)) < 0.5 && fabs(NSMidY(searchFrame) - NSMidY(add.frame)) < 0.5,
            @"At minimum window width the compact search button stays to the right of the tabs, New Tab, and All Tabs.");
     Expect(!allTabs.hidden && TabIsVisible(selected, scroller) && !scroller.hasHorizontalScroller,
-           @"With search enabled, crowded tabs remain usable through the existing overflow behavior.");
+           @"With search and an update button, crowded tabs remain usable through the existing overflow behavior.");
     NSPoint searchCenter = NSMakePoint(NSMidX(searchFrame), NSMidY(searchFrame));
     Expect([strip insertionIndexAtPoint:searchCenter] == NSNotFound, @"Note search is not a tab drop target.");
 
@@ -2277,20 +2343,19 @@ static void TestNoteSearchLayout(void) {
            @"Disabling search gives the top tab strip its original space back.");
 
     strip.showsTabsInSidebar = YES;
-    strip.frame = NSMakeRect(0, 0, 112, 240);
+    strip.frame = NSMakeRect(0, 0, 176, 240);
     NSRect originalSidebarAddFrame = add.frame;
     strip.showsNoteSearch = YES;
     [window.contentView layoutSubtreeIfNeeded];
     searchFrame = [search convertRect:search.bounds toView:strip];
     Expect(!search.hidden && !NSIsEmptyRect(searchFrame) && NSContainsRect(strip.bounds, searchFrame) &&
-           NSMaxX(searchFrame) < NSMinX(add.frame) && fabs(NSMidY(searchFrame) - NSMidY(add.frame)) < 0.5 &&
-           fabs(NSWidth(searchFrame) - NSWidth(add.frame)) < 0.5 &&
-           fabs(NSMinX(searchFrame) - NSMinX(scroller.frame)) < 0.5 &&
-           fabs(NSMaxX(add.frame) - NSMaxX(scroller.frame)) < 0.5 &&
-           NSMinY(searchFrame) >= NSMaxY(scroller.frame) && allTabs.hidden && scroller.hasVerticalScroller,
-           @"The narrow sidebar spreads Search and New Tab equally across the row above the tab list.");
-    Expect(search.bordered && add.bordered && search.bezelStyle == add.bezelStyle,
-           @"The two sidebar controls have matching button styling.");
+           fabs(NSMidY(searchFrame) - (NSHeight(strip.bounds) - 26)) < 0.5 &&
+           NSMinX(searchFrame) >= 90 && NSMinY(searchFrame) >= NSMaxY(scroller.frame) &&
+           NSMaxY(add.frame) < NSMinY(scroller.frame) && NSEqualRects(add.frame, originalSidebarAddFrame) &&
+           allTabs.hidden && scroller.hasVerticalScroller,
+           @"Search fits beside the lights and New tab stays below the same sidebar list.");
+    Expect(!search.bordered && !add.bordered,
+           @"Sidebar Search and New tab use borderless controls.");
     strip.showsNoteSearch = NO;
     Expect(search.hidden && NSEqualRects(add.frame, originalSidebarAddFrame) &&
            !add.bordered && add.bezelStyle == originalBezelStyle,
@@ -2323,6 +2388,9 @@ static void TestTabStripLayout(void) {
     NSButton *allTabs = AllTabsButtonInStrip(strip);
     Expect(allTabs && allTabs.hidden && !scroller.hasHorizontalScroller,
            @"A single top tab shows neither a scrollbar nor the overflow button.");
+    Expect(!add.hidden && add.alphaValue == 1 && !NSIsEmptyRect(add.frame) &&
+           NSContainsRect(strip.bounds, add.frame) && NSMinX(add.frame) >= NSMaxX(scroller.frame),
+           @"A single top tab keeps the New Tab button visible beside it without hovering.");
 
     for (NSUInteger i = 2; i <= 5; i++) {
         AddTestTab(document, [NSString stringWithFormat:@"Note %lu", (unsigned long)i]);
@@ -2333,6 +2401,7 @@ static void TestTabStripLayout(void) {
     Expect(compact > 0 && compact < preferred, @"Crowded tabs shrink before scrolling.");
     Expect(NSWidth(document.frame) <= NSWidth(scroller.documentVisibleRect) + 1 && allTabs.hidden,
            @"Five notes fit side by side without the overflow button in a 680-point window.");
+    Expect(add.alphaValue == 0, @"A row of multiple top tabs still reveals the New Tab button on hover.");
     Expect(NSWidth(window.contentView.bounds) == 680, @"Opening notes preserves the window width.");
     [window setContentSize:NSMakeSize(920, 240)];
     [window.contentView layoutSubtreeIfNeeded];
@@ -2372,8 +2441,8 @@ static void TestTabStripLayout(void) {
         [strip updateLayoutWithUtilityTabs:utilityTabs selectedTab:board];
         [window.contentView layoutSubtreeIfNeeded];
         Expect(NSWidth(window.contentView.bounds) == 330 && !scroller.hasHorizontalScroller &&
-               fabs(NSHeight(strip.frame) - 40) < 0.5 && NSWidth(document.frame) > NSWidth(scroller.documentVisibleRect),
-               @"Overflow keeps the same 40-point height and no scrollbar in either macOS scroller style.");
+               fabs(NSHeight(strip.frame) - 52) < 0.5 && NSWidth(document.frame) > NSWidth(scroller.documentVisibleRect),
+               @"Overflow keeps the same 52-point height and no scrollbar in either macOS scroller style.");
         Expect(TabIsVisible(board, scroller) && !allTabs.hidden,
                @"The active Kanban tab and the overflow button stay visible at the minimum window width.");
     }
@@ -2417,8 +2486,89 @@ static void TestTabStripLayout(void) {
     Expect(NSWidth(first.frame) == preferred && NSWidth(window.contentView.bounds) == 330 &&
            allTabs.hidden && TabIsVisible(first, scroller),
            @"Closing tabs hides the overflow button and restores preferred tab width in the same window.");
+    Expect(add.alphaValue == 1, @"Closing back to one tab makes the New Tab button visible again.");
     [window close];
     puts("PASS tab strip layout");
+}
+
+static NSPoint TabCenterInWindow(NSView *tab) {
+    return [tab convertPoint:NSMakePoint(NSMidX(tab.bounds), NSMidY(tab.bounds)) toView:nil];
+}
+
+static void TestTabHover(void) {
+    TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 330, 350)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.testKeyWindow = YES;
+    window.testPointer = NSMakePoint(-1, -1);
+    NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
+    NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
+    strip.frame = NSMakeRect(0, 0, 330, 52);
+    [window.contentView addSubview:strip];
+    NSMutableSet<NSView *> *hovered = [NSMutableSet set];
+    strip.tabHoverAppearance = ^(NSView *tab, BOOL on) {
+        if (on) [hovered addObject:tab];
+        else [hovered removeObject:tab];
+    };
+
+    NSView *document = strip.tabDocument;
+    NSView *first = AddTestTab(document, @"First");
+    NSView *second = AddTestTab(document, @"Second");
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:first];
+    for (NSUInteger i = 0; i < 10; i++) AddTestTab(document, @"Note");
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:first];
+    Expect(NSWidth(first.frame) < 104, @"Crowded top tabs use compact marks.");
+
+    window.testPointer = TabCenterInWindow(first);
+    [strip updateTrackingAreas];
+    Expect([hovered isEqualToSet:[NSSet setWithObject:first]], @"Only the compact tab under the pointer is hovered.");
+    window.testPointer = TabCenterInWindow(second);
+    [strip mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:window.testPointer modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0]];
+    Expect([hovered isEqualToSet:[NSSet setWithObject:second]], @"Moving over a sibling clears the previous hover.");
+
+    window.testPointer = TabCenterInWindow(first);
+    [strip updateTrackingAreas];
+    NSClipView *clip = document.enclosingScrollView.contentView;
+    NSPoint shifted = NSMakePoint(NSMinX(second.frame), NSMinY(clip.bounds));
+    [clip scrollToPoint:[clip constrainBoundsRect:NSMakeRect(shifted.x, shifted.y,
+                                                            NSWidth(clip.bounds), NSHeight(clip.bounds))].origin];
+    Expect([hovered isEqualToSet:[NSSet setWithObject:second]], @"Scrolling updates the hovered tab beneath a stationary pointer.");
+
+    window.testKeyWindow = NO;
+    [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidResignKeyNotification object:window];
+    Expect(hovered.count == 0, @"Losing the key window clears hover.");
+    window.testKeyWindow = YES;
+    [NSNotificationCenter.defaultCenter postNotificationName:NSWindowDidBecomeKeyNotification object:window];
+    Expect([hovered isEqualToSet:[NSSet setWithObject:second]], @"Key window activation restores only the current hover.");
+
+    strip.showsTabsInSidebar = YES;
+    strip.frame = NSMakeRect(0, 0, 232, 350);
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:first];
+    window.testPointer = TabCenterInWindow(first);
+    [strip updateTrackingAreas];
+    Expect([hovered isEqualToSet:[NSSet setWithObject:first]], @"Only one sidebar row is hovered.");
+    [strip beginTabDrag:first atPoint:[strip convertPoint:window.testPointer fromView:nil]];
+    Expect(hovered.count == 0, @"Lifting a tab clears the close affordance while it is carried.");
+    [strip cancelTabDrag];
+    Expect([hovered isEqualToSet:[NSSet setWithObject:first]], @"Canceling the drag restores the correct hover.");
+
+    [first removeFromSuperview];
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:second];
+    Expect([hovered isEqualToSet:[NSSet setWithObject:second]], @"Rebuilding at a stationary pointer replaces the old hover.");
+    [strip mouseExited:[NSEvent enterExitEventWithType:NSEventTypeMouseExited location:NSMakePoint(-1, -1)
+        modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:2 trackingNumber:0 userData:NULL]];
+    Expect(hovered.count == 0, @"Leaving the strip clears all tab hover.");
+    NSButton *button = [NSButton buttonWithTitle:@"Second" target:nil action:NULL];
+    NSClickGestureRecognizer *unrelated = [[NSClickGestureRecognizer alloc] initWithTarget:nil action:NULL];
+    [button addGestureRecognizer:unrelated];
+    [strip enableDraggingForTabButton:button];
+    [strip enableDraggingForTabButton:button];
+    Expect(button.gestureRecognizers.count == 2, @"Updating an existing tab leaves a single reorder recognizer.");
+    [strip disableDraggingForTabButton:button];
+    Expect([button.gestureRecognizers isEqualToArray:@[unrelated]], @"Disabling reorder preserves unrelated gestures.");
+    [window close];
+    puts("PASS exclusive tab hover");
 }
 
 static void TestTabDragMotion(void) {
@@ -2441,10 +2591,9 @@ static void TestTabDragMotion(void) {
     NSRect firstFrame = first.frame;
     NSRect secondFrame = second.frame;
     const CGFloat grabOffset = 10;
-    CGFloat centerOffset = NSWidth(firstFrame) / 2 - grabOffset;
+    CGFloat halfStep = (NSWidth(secondFrame) + 2) / 2;
     NSPoint pickup = [strip convertPoint:NSMakePoint(NSMinX(firstFrame) + grabOffset, NSMidY(firstFrame)) fromView:document];
-    NSPoint movePastSecond = [strip convertPoint:NSMakePoint(NSMidX(secondFrame) - centerOffset + 4, NSMidY(secondFrame))
-                                         fromView:document];
+    NSPoint movePastSecond = NSMakePoint(pickup.x + halfStep + 4, pickup.y);
     NSPoint moveBeforeSecond = NSMakePoint(movePastSecond.x - 8, movePastSecond.y);
     NSPoint drop = [strip convertPoint:NSMakePoint(NSMaxX(third.frame) - 4, NSMidY(third.frame)) fromView:document];
     __block NSUInteger edits = 0;
@@ -2456,6 +2605,12 @@ static void TestTabDragMotion(void) {
         return YES;
     };
 
+    second.wantsLayer = YES;
+    __block NSUInteger drawnCarry = 0;
+    strip.tabDragAppearance = ^(NSView *tab, BOOL carried, BOOL rowCarrying) {
+        if (tab == first && carried && rowCarrying) drawnCarry = 1;
+        if (tab == first && !carried && !rowCarrying) drawnCarry = 0;
+    };
     [strip beginTabDrag:first atPoint:pickup];
     [strip updateTabDragAtPoint:movePastSecond];
     CGFloat pointerX = [document convertPoint:movePastSecond fromView:strip].x;
@@ -2463,13 +2618,16 @@ static void TestTabDragMotion(void) {
            [document.subviews isEqualToArray:original] && edits == 0,
            @"An off-center pickup follows the pointer without jumping or committing a reorder.");
     Expect([strip insertionIndexAtPoint:movePastSecond] == 2,
-           @"The tab's center crosses the neighbor's midpoint before the off-center pointer.");
+           @"The held tab's leading edge moves a neighbor aside after half its step.");
+    Expect([second.layer animationForKey:@"position"] != nil && [first.layer animationForKey:@"position"] == nil,
+           @"Only the neighbor springs into its new slot while the held tab stays with the pointer.");
+    Expect(drawnCarry == 1, @"The carried appearance is active while the pointer holds the tab.");
     [strip updateTabDragAtPoint:moveBeforeSecond];
-    Expect([strip insertionIndexAtPoint:moveBeforeSecond] == 1 && edits == 0,
+    Expect([strip insertionIndexAtPoint:moveBeforeSecond] == 0 && edits == 0,
            @"Reversing across the same midpoint previews the original slot.");
     [strip cancelTabDrag];
-    Expect(NSEqualRects(first.frame, firstFrame) && NSEqualRects(second.frame, secondFrame) && edits == 0,
-           @"Cancel restores the tab frames without a reorder callback.");
+    Expect(NSEqualRects(first.frame, firstFrame) && NSEqualRects(second.frame, secondFrame) && edits == 0 && drawnCarry == 0,
+           @"Cancel restores the tab frames and appearance without a reorder callback.");
 
     [strip beginTabDrag:first atPoint:pickup];
     [strip finishTabDragAtPoint:NSMakePoint(drop.x, NSMaxY(strip.bounds) + 10)];
@@ -2516,16 +2674,70 @@ static void SendTabPointerSequence(NSWindow *window, NSPoint start, NSPoint end,
     }
 }
 
-static void TestTabClickAndDrag(void) {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 140)
-                                                   styleMask:NSWindowStyleMaskTitled
-                                                     backing:NSBackingStoreBuffered defer:NO];
+static void TestTopTabWindowDragGuard(void) {
+    TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 240)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView
+        backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
+    window.titlebarAppearsTransparent = YES;
+    window.testPointer = NSMakePoint(-1, -1);
+    [window orderFront:nil];
+
+    NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:[NSButton buttonWithTitle:@"+" target:nil action:NULL]];
+    strip.leadingReservedWidth = 100;
+    strip.frame = NSMakeRect(0, NSHeight(window.contentView.bounds) - 52, 680, 52);
+    [window.contentView addSubview:strip];
+    NSView *tab = AddTestTab(strip.tabDocument, @"First");
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:tab];
+    window.testPointer = TabCenterInWindow(tab);
+    [strip updateTrackingAreas];
+    Expect(!window.isMovable, @"A tab in an inactive window disarms native dragging before the press.");
+
+    strip.showsNoteSearch = YES;
+    window.testPointer = TabCenterInWindow(strip.searchButton);
+    [strip updateTrackingAreas];
+    Expect(!window.isMovable, @"A top-bar button also takes its own press.");
+
+    window.testPointer = [strip convertPoint:NSMakePoint(500, 26) toView:nil];
+    [strip updateTrackingAreas];
+    Expect(window.isMovable, @"Empty title-bar space can still move the window.");
+
+    window.testPointer = TabCenterInWindow(tab);
+    [strip updateTrackingAreas];
+    [strip mouseExited:[NSEvent enterExitEventWithType:NSEventTypeMouseExited location:NSMakePoint(-1, -1)
+        modifierFlags:0 timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:1 trackingNumber:0 userData:NULL]];
+    Expect(window.isMovable, @"Leaving the title-bar controls restores window dragging.");
+
+    [strip updateTrackingAreas];
+    [strip removeFromSuperview];
+    Expect(window.isMovable, @"Removing the tab strip restores window dragging.");
+
+    window.movable = NO;
+    [window.contentView addSubview:strip];
+    [strip updateTrackingAreas];
+    [strip removeFromSuperview];
+    Expect(!window.isMovable, @"The tab strip does not change a window that was already immovable.");
+    [window close];
+    puts("PASS native title-bar drag guard");
+}
+
+static void TestTabClickAndDrag(BOOL vertical) {
+    NSWindowStyleMask windowStyle = NSWindowStyleMaskTitled;
+    if (!vertical) windowStyle |= NSWindowStyleMaskFullSizeContentView;
+    TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 540, 140)
+        styleMask:windowStyle backing:NSBackingStoreBuffered defer:NO];
+    window.titlebarAppearsTransparent = !vertical;
+    window.releasedWhenClosed = NO;
+    window.testKeyWindow = YES;
+    window.testPointer = NSMakePoint(-1, -1);
     [window makeKeyAndOrderFront:nil];
     NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
     MotionTestTabStrip *strip = [[MotionTestTabStrip alloc] initWithNewTabButton:add];
     strip.reducedMotion = YES;
-    strip.frame = NSMakeRect(0, 0, 540, 40);
+    strip.showsTabsInSidebar = vertical;
+    strip.leadingReservedWidth = 100;
+    strip.frame = vertical ? NSMakeRect(0, 0, 176, 140) :
+        NSMakeRect(0, NSHeight(window.contentView.bounds) - 52, 540, 52);
     [window.contentView addSubview:strip];
     NSView *first = AddTestTab(strip.tabDocument, @"First");
     NSView *second = AddTestTab(strip.tabDocument, @"Second");
@@ -2541,15 +2753,21 @@ static void TestTabClickAndDrag(void) {
         return tab == first && index == 2;
     };
 
-    NSPoint start = [first convertPoint:NSMakePoint(NSMidX(first.bounds), NSMidY(first.bounds)) toView:nil];
-    NSPoint far = [second convertPoint:NSMakePoint(NSMaxX(second.bounds) - 4, NSMidY(second.bounds)) toView:nil];
-    NSPoint outside = [strip convertPoint:NSMakePoint(NSMidX(strip.bounds), NSMaxY(strip.bounds) + 12) toView:nil];
-    SendTabPointerSequence(window, start, NSMakePoint(start.x + 8, start.y), 0.03);
+    NSPoint start = TabCenterInWindow(first);
+    window.testPointer = start;
+    [strip updateTrackingAreas];
+    if (!vertical) Expect(!window.isMovable, @"Top-tab gestures run with native window dragging disabled.");
+    NSPoint windowOrigin = window.frame.origin;
+    NSPoint far = vertical ? [second convertPoint:NSMakePoint(NSMidX(second.bounds), NSMinY(second.bounds) + 4) toView:nil]
+                           : [second convertPoint:NSMakePoint(NSMaxX(second.bounds) - 4, NSMidY(second.bounds)) toView:nil];
+    NSPoint outside = vertical ? [strip convertPoint:NSMakePoint(NSMaxX(strip.bounds) + 12, NSMidY(strip.bounds)) toView:nil]
+                               : [strip convertPoint:NSMakePoint(NSMidX(strip.bounds), NSMaxY(strip.bounds) + 12) toView:nil];
+    SendTabPointerSequence(window, start, vertical ? NSMakePoint(start.x, start.y - 4) : NSMakePoint(start.x + 4, start.y), 0.03);
     Expect(strip.tabClicks == 1 && reorders == 0 && [strip.tabDocument.subviews isEqualToArray:original],
            [NSString stringWithFormat:@"A quick click with pointer movement selects once and leaves the tab order intact (%lu clicks, %lu reorders).",
                                      (unsigned long)strip.tabClicks, (unsigned long)reorders]);
-    SendTabPointerSequence(window, start, NSMakePoint(start.x + 10, start.y + 12), 0.03);
-    Expect(strip.tabClicks == 2 && reorders == 0, @"A quick, mostly vertical movement still selects the note.");
+    SendTabPointerSequence(window, start, vertical ? NSMakePoint(start.x + 12, start.y - 10) : NSMakePoint(start.x + 10, start.y + 12), 0.03);
+    Expect(strip.tabClicks == 2 && reorders == 0, @"Movement mostly across the tab row still selects the note.");
     SendTabPointerSequence(window, start, NSMakePoint(start.x + 2, start.y), 0.6);
     Expect(strip.tabClicks == 3 && reorders == 0, @"A held press with only a small movement still selects the note.");
     SendTabPointerSequence(window, start, outside, 0.03);
@@ -2557,9 +2775,10 @@ static void TestTabClickAndDrag(void) {
            @"Dropping a quick drag outside the strip leaves selection and order intact.");
     SendTabPointerSequence(window, start, far, 0.03);
     Expect(strip.tabClicks == 3 && reorders == 1 && [strip.tabDocument.subviews isEqualToArray:@[second, first]],
-           @"Clear horizontal movement reorders the note once without requiring a hold or clicking it.");
+           @"Moving along the row reorders the note once without requiring a hold or clicking it.");
+    Expect(NSEqualPoints(window.frame.origin, windowOrigin), @"Reordering keeps the window at the same origin.");
     [window close];
-    puts("PASS tab click and drag");
+    puts(vertical ? "PASS sidebar tab click and drag" : "PASS top tab click and drag");
 }
 
 int main(void) {
@@ -2605,8 +2824,11 @@ int main(void) {
         TestTabSidebarLayout();
         TestNoteSearchLayout();
         TestTabOrderRoundTrip();
+        TestTabHover();
         TestTabDragMotion();
-        TestTabClickAndDrag();
+        TestTopTabWindowDragGuard();
+        TestTabClickAndDrag(NO);
+        TestTabClickAndDrag(YES);
         TestOptionalEditorFeatures(editor);
         TestPastedURLs(editor);
         TestEditorFontChoice(editor);

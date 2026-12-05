@@ -10,7 +10,7 @@ For a new feature or a larger change, open an issue with an example of the probl
 
 ## Set up
 
-You need a Mac running macOS 13 Ventura or later, Git, and Apple’s Command Line Tools or a compatible Xcode installation. Install the Command Line Tools with `xcode-select --install` if needed.
+You need a Mac running macOS 13 Ventura or later, Git, and Apple’s Command Line Tools or Xcode with Swift and the macOS 13.3 SDK or later. Install the Command Line Tools with `xcode-select --install` if needed.
 
 Clone the repository, create a branch, and build from the repository folder.
 

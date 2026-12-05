@@ -1,4 +1,5 @@
 #import "FeatureOverview.h"
+#import "Appearance.h"
 
 @interface NPFeatureOverviewDocument : NSView
 @end
@@ -33,7 +34,7 @@ static NSView *OverviewRow(NSString *symbol, NSString *title, NSString *descript
     NSImage *image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
     icon.image = [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:15
                                                                                                    weight:NSFontWeightMedium]];
-    icon.contentTintColor = NSColor.controlAccentColor;
+    icon.contentTintColor = NPAppearanceGray(0.55, 0.58);
     icon.accessibilityElement = NO;
     [NSLayoutConstraint activateConstraints:@[
         [icon.widthAnchor constraintEqualToConstant:22],
@@ -89,7 +90,7 @@ static void CenterOverviewColumn(NSView *column, NSView *container) {
     surface.boxType = NSBoxCustom;
     surface.borderWidth = 0;
     surface.contentViewMargins = NSZeroSize;
-    surface.fillColor = NSColor.windowBackgroundColor;
+    surface.fillColor = NPAppearanceGray(1, 0.11);
     NSView *root = surface.contentView;
 
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];

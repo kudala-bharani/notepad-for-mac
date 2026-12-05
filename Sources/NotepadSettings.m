@@ -177,9 +177,9 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPSortCompletedDefaultsKey: @NO,
         NPReorderChecklistItemsDefaultsKey: @NO,
         NPRestoreTabsDefaultsKey: @YES,
-        NPAlwaysShowTabsDefaultsKey: @NO,
+        NPAlwaysShowTabsDefaultsKey: @YES,
         NPShowTabsInSidebarDefaultsKey: @NO,
-        NPDragToReorderTabsDefaultsKey: @NO,
+        NPDragToReorderTabsDefaultsKey: @YES,
         NPSearchAcrossNotesDefaultsKey: @NO,
         NPSpellCheckDefaultsKey: @NO,
         NPClickablePastedURLsDefaultsKey: @NO,
@@ -197,30 +197,32 @@ static void FillView(NSView *view, NSView *container) {
     ]];
 }
 
-static NSColor *SettingsColor(uint32_t light, uint32_t dark) {
+// Neutral tones match the native appearance used by the tab and window chrome.
+static NSColor *SettingsColor(CGFloat light, CGFloat dark) {
     return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
         NSString *match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
-        uint32_t rgb = [match isEqualToString:NSAppearanceNameDarkAqua] ? dark : light;
-        return [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
-                                   green:((rgb >> 8) & 255) / 255.0
-                                    blue:(rgb & 255) / 255.0 alpha:1];
+        return [NSColor colorWithWhite:[match isEqualToString:NSAppearanceNameDarkAqua] ? dark : light alpha:1];
     }];
 }
 
 static NSColor *SettingsCanvasColor(void) {
-    return SettingsColor(0xFFFFFF, 0x1C1C1C);
+    return SettingsColor(1, 0.11);
 }
 
 static NSColor *SettingsInkColor(void) {
-    return SettingsColor(0x171717, 0xEDEDED);
+    return SettingsColor(0.09, 0.93);
 }
 
 static NSColor *SettingsMutedColor(void) {
-    return SettingsColor(0x6F6F6F, 0x949494);
+    return SettingsColor(0.55, 0.58);
 }
 
 static NSColor *SettingsDividerColor(void) {
-    return SettingsColor(0xE8E8E8, 0x333333);
+    return SettingsColor(0.91, 0.20);
+}
+
+static NSColor *SettingsHoverColor(void) {
+    return SettingsColor(0.965, 0.15);
 }
 
 static NSBox *SettingsSurface(NSColor *color, CGFloat radius) {
@@ -244,8 +246,9 @@ static NSImageView *SettingsSymbol(NSString *name, CGFloat size) {
 }
 
 static NSView *SettingsSymbolTile(NSString *name) {
-    NSBox *tile = SettingsSurface(SettingsColor(0xEFEFEF, 0x2D2D2D), 7);
+    NSBox *tile = SettingsSurface(SettingsColor(0.937, 0.175), 7);
     NSImageView *icon = SettingsSymbol(name, 12);
+    icon.contentTintColor = [SettingsInkColor() colorWithAlphaComponent:0.78];
     icon.translatesAutoresizingMaskIntoConstraints = NO;
     [tile.contentView addSubview:icon];
     [NSLayoutConstraint activateConstraints:@[
@@ -289,13 +292,20 @@ static NSView *SettingsSymbolTile(NSString *name) {
     NSRect track = [self trackRect];
     BOOL on = self.state == NSControlStateValueOn;
     CGFloat opacity = self.enabled ? 1 : 0.5;
-    NSColor *fill = on ? SettingsInkColor() : SettingsColor(0xD4D4D4, 0x525252);
+    NSColor *fill = on ? SettingsInkColor() : SettingsColor(0.83, 0.32);
     [[fill colorWithAlphaComponent:opacity] setFill];
     [[NSBezierPath bezierPathWithRoundedRect:track xRadius:9 yRadius:9] fill];
 
     CGFloat edge = on ? NSMaxX(track) - 16 : NSMinX(track) + 2;
+    [NSGraphicsContext saveGraphicsState];
+    NSShadow *shadow = [[NSShadow alloc] init];
+    shadow.shadowColor = [NSColor.blackColor colorWithAlphaComponent:0.18 * opacity];
+    shadow.shadowOffset = NSMakeSize(0, -1);
+    shadow.shadowBlurRadius = 1.5;
+    [shadow set];
     [[SettingsCanvasColor() colorWithAlphaComponent:opacity] setFill];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(edge, NSMinY(track) + 2, 14, 14)] fill];
+    [NSGraphicsContext restoreGraphicsState];
 }
 
 - (void)drawFocusRingMask {
@@ -325,7 +335,7 @@ static NSView *SettingsSymbolTile(NSString *name) {
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
     if (!self.highlighted) return;
-    [[NSColor.controlAccentColor colorWithAlphaComponent:0.14] setFill];
+    [SettingsHoverColor() setFill];
     [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 2, 2) xRadius:8 yRadius:8] fill];
 }
 @end
@@ -392,7 +402,7 @@ static NSBox *SettingsCard(NSArray<NSView *> *rows) {
         [view.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
     }
 
-    NSBox *group = SettingsSurface(SettingsCanvasColor(), 12);
+    NSBox *group = SettingsSurface(SettingsCanvasColor(), 11);
     group.borderWidth = 1;
     group.borderColor = SettingsDividerColor();
     NSView *content = group.contentView;
@@ -415,12 +425,13 @@ static NSView *SettingsGroupCaption(NSString *title, NSString *symbol) {
     NSTextField *heading = [NSTextField labelWithString:title.uppercaseString];
     heading.attributedStringValue = [[NSAttributedString alloc] initWithString:title.uppercaseString attributes:@{
         NSFontAttributeName: [NSFont systemFontOfSize:10.5 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName: SettingsColor(0x636363, 0x9E9E9E),
+        NSForegroundColorAttributeName: [SettingsInkColor() colorWithAlphaComponent:0.62],
         NSKernAttributeName: @0.5,
     }];
     heading.accessibilityLabel = title;
     NSImageView *icon = SettingsSymbol(symbol, 10.5);
-    icon.contentTintColor = SettingsColor(0x636363, 0x9E9E9E);
+    icon.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:10.5 weight:NSFontWeightSemibold];
+    icon.contentTintColor = [SettingsInkColor() colorWithAlphaComponent:0.62];
     NSStackView *caption = [NSStackView stackViewWithViews:@[icon, heading]];
     caption.alignment = NSLayoutAttributeCenterY;
     caption.edgeInsets = NSEdgeInsetsMake(0, 2, 0, 0);
@@ -449,11 +460,51 @@ static NPSettingsGroup *SettingsGroup(NSString *title, NSString *symbol, NSArray
     return section;
 }
 
+static void StyleSettingsCategory(NSTableCellView *cell, BOOL selected, BOOL hovered) {
+    NSColor *color = selected ? SettingsInkColor() :
+        hovered ? [SettingsInkColor() colorWithAlphaComponent:0.75] : SettingsMutedColor();
+    cell.textField.font = [NSFont systemFontOfSize:13 weight:selected ? NSFontWeightMedium : NSFontWeightRegular];
+    cell.textField.textColor = color;
+    cell.imageView.contentTintColor = color;
+}
+
 @interface NPSettingsCategoryRow : NSTableRowView
 @property (nonatomic) BOOL showingSearchCounts;
+@property (nonatomic, readonly) BOOL hovered;
 @end
 
-@implementation NPSettingsCategoryRow
+@implementation NPSettingsCategoryRow {
+    NSTrackingArea *_hoverArea;
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_hoverArea) [self removeTrackingArea:_hoverArea];
+    _hoverArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                           options:NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow |
+                                                   NSTrackingInVisibleRect
+                                             owner:self userInfo:nil];
+    [self addTrackingArea:_hoverArea];
+}
+
+- (void)updateHover:(BOOL)hovered {
+    _hovered = hovered;
+    NSTableCellView *cell = [self viewAtColumn:0];
+    if (cell) StyleSettingsCategory(cell, self.selected && !self.showingSearchCounts, hovered);
+    self.needsDisplay = YES;
+}
+
+- (void)mouseEntered:(NSEvent *)event { [self updateHover:YES]; }
+- (void)mouseExited:(NSEvent *)event { [self updateHover:NO]; }
+
+- (void)drawBackgroundInRect:(NSRect)dirtyRect {
+    [super drawBackgroundInRect:dirtyRect];
+    if (!self.hovered || (self.selected && !self.showingSearchCounts)) return;
+    NSRect row = NSInsetRect(self.bounds, 8, 0);
+    [SettingsHoverColor() setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:row xRadius:8 yRadius:8] fill];
+}
+
 - (void)drawSelectionInRect:(NSRect)dirtyRect {
     if (self.showingSearchCounts) return;
     NSRect selection = NSInsetRect(self.bounds, 8, 0);
@@ -464,13 +515,6 @@ static NPSettingsGroup *SettingsGroup(NSString *title, NSString *symbol, NSArray
 - (NSBackgroundStyle)interiorBackgroundStyle { return NSBackgroundStyleNormal; }
 @end
 
-static void StyleSettingsCategory(NSTableCellView *cell, BOOL selected) {
-    NSColor *color = selected ? SettingsInkColor() : SettingsMutedColor();
-    cell.textField.font = [NSFont systemFontOfSize:13 weight:selected ? NSFontWeightMedium : NSFontWeightRegular];
-    cell.textField.textColor = color;
-    cell.imageView.contentTintColor = color;
-}
-
 @interface NPSettingsDocumentView : NSView
 @end
 
@@ -480,8 +524,8 @@ static void StyleSettingsCategory(NSTableCellView *cell, BOOL selected) {
 
 static void CenterSettingsColumn(NSView *column, NSView *container) {
     NSLayoutConstraint *preferredWidth = [column.widthAnchor constraintEqualToAnchor:container.widthAnchor constant:-48];
-    // Center the column without resizing the window to fit it.
-    preferredWidth.priority = NSLayoutPriorityWindowSizeStayPut - 1;
+    // Fit inside the space left by the window and its note sidebar.
+    preferredWidth.priority = NSLayoutPriorityWindowSizeStayPut - 2;
     [NSLayoutConstraint activateConstraints:@[
         [column.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
         [column.widthAnchor constraintLessThanOrEqualToConstant:552],
@@ -489,7 +533,7 @@ static void CenterSettingsColumn(NSView *column, NSView *container) {
     ]];
 }
 
-static NSScrollView *SettingsColumnScrollView(NSView *header, NSArray<NSView *> *groups) {
+static NSScrollView *SettingsColumnScrollView(NSArray<NSView *> *groups) {
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
     scroll.hasVerticalScroller = YES;
     scroll.scrollerStyle = NSScrollerStyleOverlay;
@@ -498,29 +542,50 @@ static NSScrollView *SettingsColumnScrollView(NSView *header, NSArray<NSView *> 
     NSView *document = [[NPSettingsDocumentView alloc] initWithFrame:NSZeroRect];
     document.translatesAutoresizingMaskIntoConstraints = NO;
     scroll.documentView = document;
-    NSArray<NSView *> *views = header ? [@[header] arrayByAddingObjectsFromArray:groups] : groups;
-    NSStackView *body = [NSStackView stackViewWithViews:views];
+    NSStackView *body = [NSStackView stackViewWithViews:groups];
     body.orientation = NSUserInterfaceLayoutOrientationVertical;
     body.alignment = NSLayoutAttributeLeading;
     body.distribution = NSStackViewDistributionFill;
     body.spacing = 22;
-    if (header) [body setCustomSpacing:18 afterView:header];
     [document addSubview:body];
     CenterSettingsColumn(body, document);
     [NSLayoutConstraint activateConstraints:@[
         [document.widthAnchor constraintEqualToAnchor:scroll.contentView.widthAnchor],
-        [body.topAnchor constraintEqualToAnchor:document.topAnchor constant:header ? 18 : 0],
+        [body.topAnchor constraintEqualToAnchor:document.topAnchor],
         [body.bottomAnchor constraintEqualToAnchor:document.bottomAnchor constant:-24],
     ]];
     for (NSView *group in groups) [group.widthAnchor constraintEqualToAnchor:body.widthAnchor].active = YES;
     return scroll;
 }
 
+static const CGFloat SettingsWideHeadingInset = 44;
+static const CGFloat SettingsCompactHeadingInset = 18;
+
+static NSView *SettingsPage(NSView *heading, NSScrollView *scroll, NSLayoutConstraint **headingTop) {
+    NSView *page = [[NSView alloc] initWithFrame:NSZeroRect];
+    for (NSView *view in @[heading, scroll]) {
+        view.translatesAutoresizingMaskIntoConstraints = NO;
+        [page addSubview:view];
+    }
+    CenterSettingsColumn(heading, page);
+    *headingTop = [heading.topAnchor constraintEqualToAnchor:page.topAnchor constant:SettingsWideHeadingInset];
+    [NSLayoutConstraint activateConstraints:@[
+        *headingTop,
+        [scroll.topAnchor constraintEqualToAnchor:heading.bottomAnchor constant:18],
+        [scroll.leadingAnchor constraintEqualToAnchor:page.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:page.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:page.bottomAnchor],
+    ]];
+    return page;
+}
+
 // Each category owns its controls and scroll position for the life of the Settings tab.
 @interface NPSettingsSection : NSObject
 @property (nonatomic, copy) NSString *title;
 @property (nonatomic, copy) NSString *symbol;
-@property (nonatomic, strong) NSScrollView *view;
+@property (nonatomic, strong) NSView *view;
+@property (nonatomic, strong) NSScrollView *scroll;
+@property (nonatomic, strong) NSLayoutConstraint *headingTop;
 @property (nonatomic, copy) NSArray<NPSettingsGroup *> *groups;
 + (instancetype)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol groups:(NSArray<NPSettingsGroup *> *)groups;
 + (instancetype)sectionWithTitle:(NSString *)title symbol:(NSString *)symbol content:(NSArray<NSView *> *)content;
@@ -543,10 +608,13 @@ static NSScrollView *SettingsColumnScrollView(NSView *header, NSArray<NSView *> 
     heading.textColor = SettingsInkColor();
     NSImageView *headerIcon = SettingsSymbol(symbol, 15);
     headerIcon.contentTintColor = SettingsInkColor();
-    NSStackView *header = [NSStackView stackViewWithViews:@[headerIcon, heading]];
+    NSStackView *header = [NSStackView stackViewWithViews:@[headerIcon, heading, [NSView new]]];
     header.alignment = NSLayoutAttributeCenterY;
     header.spacing = 10;
-    section.view = SettingsColumnScrollView(header, content);
+    section.scroll = SettingsColumnScrollView(content);
+    NSLayoutConstraint *headingTop;
+    section.view = SettingsPage(header, section.scroll, &headingTop);
+    section.headingTop = headingTop;
     return section;
 }
 @end
@@ -615,7 +683,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 @property (nonatomic, weak) NPSettingsRow *highlightedRow;
 @property (nonatomic, strong) NSLayoutConstraint *searchHeadingTop;
 @property (nonatomic, strong) NSView *detailHost;
-@property (nonatomic, strong) NSScrollView *currentSection;
+@property (nonatomic, strong) NPSettingsSection *currentSection;
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *wideConstraints;
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *compactConstraints;
 @property (nonatomic) BOOL compact;
@@ -662,12 +730,15 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     self.wideConstraints = @[
         [self.detailHost.leadingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor],
         [self.detailHost.topAnchor constraintEqualToAnchor:root.topAnchor],
-        [self.searchField.topAnchor constraintEqualToAnchor:self.sidebarTitle.bottomAnchor constant:10],
+        [self.searchField.topAnchor constraintEqualToAnchor:self.sidebarTitle.bottomAnchor constant:12],
         [self.searchField.leadingAnchor constraintEqualToAnchor:self.sidebar.leadingAnchor constant:8],
-        [self.searchField.trailingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor constant:-8],
-        [self.categoryScroll.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:10],
+        [self.searchField.trailingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor constant:-9],
+        [self.categoryScroll.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:12],
     ];
+    NSLayoutConstraint *preferredPickerWidth = [self.categoryPicker.widthAnchor constraintEqualToAnchor:root.widthAnchor constant:-40];
+    preferredPickerWidth.priority = NSLayoutPriorityWindowSizeStayPut - 2;
     self.compactConstraints = @[
+        preferredPickerWidth,
         [self.detailHost.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
         [self.detailHost.topAnchor constraintEqualToAnchor:self.categoryPicker.bottomAnchor constant:4],
         [self.searchField.topAnchor constraintEqualToAnchor:root.topAnchor constant:10],
@@ -675,18 +746,15 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
         [self.searchField.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
         [self.categoryScroll.topAnchor constraintEqualToAnchor:self.sidebarTitle.bottomAnchor constant:12],
     ];
-    NSLayoutConstraint *preferredPickerWidth = [self.categoryPicker.widthAnchor constraintEqualToAnchor:root.widthAnchor constant:-40];
-    preferredPickerWidth.priority = NSLayoutPriorityWindowSizeStayPut - 1;
     [NSLayoutConstraint activateConstraints:@[
         [self.searchField.heightAnchor constraintEqualToConstant:28],
         [self.sidebar.topAnchor constraintEqualToAnchor:root.topAnchor],
         [self.sidebar.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
         [self.sidebar.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
-        [self.sidebar.widthAnchor constraintEqualToConstant:196],
+        [self.sidebar.widthAnchor constraintEqualToConstant:197],
         [self.categoryPicker.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:6],
         [self.categoryPicker.centerXAnchor constraintEqualToAnchor:root.centerXAnchor],
         [self.categoryPicker.widthAnchor constraintLessThanOrEqualToConstant:552],
-        preferredPickerWidth,
         [self.detailHost.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         [self.detailHost.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
     ]];
@@ -707,7 +775,9 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     self.sidebar.hidden = compact;
     self.categoryPicker.hidden = !compact;
     [NSLayoutConstraint activateConstraints:compact ? self.compactConstraints : self.wideConstraints];
-    self.searchHeadingTop.constant = compact ? 18 : 44;
+    CGFloat headingInset = compact ? SettingsCompactHeadingInset : SettingsWideHeadingInset;
+    for (NPSettingsSection *section in self.sections) section.headingTop.constant = headingInset;
+    self.searchHeadingTop.constant = headingInset;
     if (categoryHasFocus) [self focusSelectedCategory];
 }
 
@@ -722,7 +792,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 }
 
 - (NSView *)buildSidebar {
-    NSBox *background = SettingsSurface(SettingsColor(0xF4F4F4, 0x232323), 0);
+    NSBox *background = SettingsSurface([SettingsColor(0.937, 0.175) colorWithAlphaComponent:0.45], 0);
     NSView *sidebar = background.contentView;
 
     NSTextField *title = [NSTextField labelWithString:@"Settings"];
@@ -763,7 +833,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     divider.translatesAutoresizingMaskIntoConstraints = NO;
     [sidebar addSubview:divider];
     [NSLayoutConstraint activateConstraints:@[
-        [title.topAnchor constraintEqualToAnchor:sidebar.topAnchor constant:20],
+        [title.topAnchor constraintEqualToAnchor:sidebar.topAnchor constant:22],
         [title.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor constant:18],
         [scroll.leadingAnchor constraintEqualToAnchor:sidebar.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:divider.leadingAnchor],
@@ -793,7 +863,8 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     NSTextField *label = [NSTextField labelWithString:section.title];
     cell.textField = label;
     cell.imageView = icon;
-    StyleSettingsCategory(cell, !self.searchCounts && tableView.selectedRow == row);
+    NPSettingsCategoryRow *category = (NPSettingsCategoryRow *)[tableView rowViewAtRow:row makeIfNecessary:NO];
+    StyleSettingsCategory(cell, !self.searchCounts && tableView.selectedRow == row, category.hovered);
     NSMutableArray<NSView *> *contents = [NSMutableArray arrayWithArray:@[icon, label]];
     [label setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     NSNumber *count = self.searchCounts[row];
@@ -831,7 +902,8 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     NSInteger index = self.categoryList.selectedRow;
     for (NSInteger row = 0; row < self.categoryList.numberOfRows; row++) {
         NSTableCellView *cell = [self.categoryList viewAtColumn:0 row:row makeIfNecessary:NO];
-        if (cell) StyleSettingsCategory(cell, !self.searchCounts && row == index);
+        NPSettingsCategoryRow *category = (NPSettingsCategoryRow *)[self.categoryList rowViewAtRow:row makeIfNecessary:NO];
+        if (cell) StyleSettingsCategory(cell, !self.searchCounts && row == index, category.hovered);
     }
     if (index >= 0) [self showSectionAtIndex:index];
 }
@@ -849,13 +921,13 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 - (void)showSectionAtIndex:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)self.sections.count) return;
     [self clearSearch];
-    NSScrollView *section = self.sections[index].view;
+    NPSettingsSection *section = self.sections[index];
     [self.categoryPicker selectItemAtIndex:index];
     if (self.currentSection == section) return;
-    [self.currentSection removeFromSuperview];
+    [self.currentSection.view removeFromSuperview];
     self.currentSection = section;
-    [self.detailHost addSubview:section];
-    FillView(section, self.detailHost);
+    [self.detailHost addSubview:section.view];
+    FillView(section.view, self.detailHost);
 }
 
 - (void)removeSearchResults {
@@ -870,7 +942,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     [self.searchResults removeFromSuperview];
     self.searchResults = nil;
     self.searchHeadingTop = nil;
-    self.currentSection.hidden = NO;
+    self.currentSection.view.hidden = NO;
 }
 
 - (void)showSearchCounts:(NSArray<NSNumber *> *)counts {
@@ -967,22 +1039,11 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     heading.lineBreakMode = NSLineBreakByTruncatingTail;
     heading.maximumNumberOfLines = 1;
     [heading setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-    NSView *page = [[NSView alloc] initWithFrame:NSZeroRect];
-    NSScrollView *scroll = SettingsColumnScrollView(nil, groups);
-    for (NSView *view in @[heading, scroll]) {
-        view.translatesAutoresizingMaskIntoConstraints = NO;
-        [page addSubview:view];
-    }
-    CenterSettingsColumn(heading, page);
-    self.searchHeadingTop = [heading.topAnchor constraintEqualToAnchor:page.topAnchor constant:self.compact ? 18 : 44];
-    [NSLayoutConstraint activateConstraints:@[
-        self.searchHeadingTop,
-        [scroll.topAnchor constraintEqualToAnchor:heading.bottomAnchor constant:18],
-        [scroll.leadingAnchor constraintEqualToAnchor:page.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:page.trailingAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:page.bottomAnchor],
-    ]];
-    self.currentSection.hidden = YES;
+    NSLayoutConstraint *headingTop;
+    NSView *page = SettingsPage(heading, SettingsColumnScrollView(groups), &headingTop);
+    if (self.compact) headingTop.constant = SettingsCompactHeadingInset;
+    self.searchHeadingTop = headingTop;
+    self.currentSection.view.hidden = YES;
     self.searchResults = page;
     [self.detailHost addSubview:page];
     FillView(page, self.detailHost);
@@ -1038,12 +1099,12 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
     [self.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:index] byExtendingSelection:NO];
     [self showSectionAtIndex:index];
     [self.view layoutSubtreeIfNeeded];
-    NSClipView *clip = self.currentSection.contentView;
+    NSClipView *clip = self.currentSection.scroll.contentView;
     NSRect target = clip.bounds;
-    NSRect rowInDocument = [row convertRect:row.bounds toView:self.currentSection.documentView];
+    NSRect rowInDocument = [row convertRect:row.bounds toView:self.currentSection.scroll.documentView];
     target.origin.y = NSMidY(rowInDocument) - NSHeight(target) / 2;
     [clip scrollToPoint:[clip constrainBoundsRect:target].origin];
-    [self.currentSection reflectScrolledClipView:clip];
+    [self.currentSection.scroll reflectScrolledClipView:clip];
     self.highlightedRow.highlighted = NO;
     self.highlightedRow = row;
     row.highlighted = YES;
@@ -1130,7 +1191,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
         else summary = [NSString stringWithFormat:@"%lu release highlights", (unsigned long)count];
     }
 
-    NSTextField *versionLabel = ReleaseLabel(versionTitle, 14, NSFontWeightSemibold, SettingsInkColor());
+    NSTextField *versionLabel = ReleaseLabel(versionTitle, 13, NSFontWeightSemibold, SettingsInkColor());
     versionLabel.identifier = @"NotepadInstalledVersion";
     NSTextField *summaryLabel = ReleaseLabel(summary, 12, NSFontWeightRegular, SettingsMutedColor());
     NSStackView *intro = [NSStackView stackViewWithViews:@[versionLabel, summaryLabel]];
@@ -1193,7 +1254,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *customTheme = [self switchWithKey:NPCustomThemeEnabledDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
     showTabs.toolTip = @"The tab bar still appears when more than one tab is open.";
-    self.topTabSwitches = @[showTabs, reorderTabs];
+    self.topTabSwitches = @[showTabs];
     self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch,
                              spellCheck, pastedURLs, restore, showTabs, reorderTabs, sidebarTabs, searchNotes, customTheme, kanban];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
@@ -1223,7 +1284,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
             SettingsGroup(@"Window & startup", @"rectangle.on.rectangle", @[
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
                 SettingsRow(@"rectangle.topthird.inset.filled", @"Always show the tab bar", @"Keep the top tab bar visible with a single note.", showTabs),
-                SettingsRow(@"arrow.left.arrow.right", @"Drag to reorder tabs", @"Drag a tab title left or right to move it.", reorderTabs),
+                SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⇧⌘F.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
             ]),
@@ -1240,7 +1301,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
             ]),
         ]],
     ] mutableCopy];
-    [sections insertObject:[self whatsNewSectionForSettings:sections] atIndex:1];
+    [sections insertObject:[self whatsNewSectionForSettings:sections] atIndex:0];
     return sections;
 }
 
