@@ -1551,6 +1551,8 @@ static void TestNoteSearchPopup(void) {
            @"An empty note search popup shows only its search field.");
     Expect([window makeFirstResponder:popup.searchField] && popup.searchField.currentEditor != nil,
            @"The popup search field accepts keyboard focus.");
+    Expect(popup.searchField.focusRingType == NSFocusRingTypeNone,
+           @"The focused search field keeps the popup's single panel outline.");
 
     NPNote *draft = [NPNote new];
     draft.text = [@"Draft\n" stringByPaddingToLength:1200 withString:@"One sentence with another result. " startingAtIndex:0];
@@ -1874,17 +1876,21 @@ static void TestTabAutoHide(void) {
     NSRect window = NSMakeRect(0, 0, 700, 500);
     NSRect top = NSMakeRect(0, 448, 700, 52);
     NSRect sidebar = NSMakeRect(0, 0, 240, 500);
-    Expect(NPTabRevealContainsPoint(NSMakePoint(440, 495), window, top, NO, NO) &&
-           !NPTabRevealContainsPoint(NSMakePoint(440, 460), window, top, NO, NO) &&
-           NPTabRevealContainsPoint(NSMakePoint(440, 460), window, top, NO, YES),
-           @"Moving to the top edge reveals top tabs, which stay open across the bar.");
-    Expect(NPTabRevealContainsPoint(NSMakePoint(5, 300), window, sidebar, YES, NO) &&
-           !NPTabRevealContainsPoint(NSMakePoint(200, 300), window, sidebar, YES, NO) &&
-           NPTabRevealContainsPoint(NSMakePoint(235, 300), window, sidebar, YES, YES),
-           @"The sidebar opens at its edge and stays open across the resize grip.");
-    Expect(!NPTabRevealContainsPoint(NSMakePoint(300, 200), window, sidebar, YES, YES) &&
-           !NPTabRevealContainsPoint(NSMakePoint(-1, 300), window, sidebar, YES, YES) &&
-           !NPTabRevealContainsPoint(NSMakePoint(440, 501), window, top, NO, NO),
+    Expect(NPTabRevealContainsPoint(NSMakePoint(440, 495), window, top, NO, NO, NO, NO) &&
+           !NPTabRevealContainsPoint(NSMakePoint(440, 490), window, top, NO, NO, NO, NO) &&
+           NPTabRevealContainsPoint(NSMakePoint(440, 460), window, top, NO, YES, NO, NO),
+           @"The top strip opens within six points of the edge and stays open across the bar.");
+    Expect(NPTabRevealContainsPoint(NSMakePoint(24, 300), window, sidebar, YES, NO, NO, NO) &&
+           !NPTabRevealContainsPoint(NSMakePoint(24, 300), window, sidebar, YES, NO, NO, YES) &&
+           NPTabRevealContainsPoint(NSMakePoint(1, 300), window, sidebar, YES, NO, NO, YES),
+           @"The sidebar edge is easier to reach except where the screen itself stops the pointer.");
+    Expect(!NPTabRevealContainsPoint(NSMakePoint(1, 495), window, sidebar, YES, NO, YES, YES) &&
+           NPTabRevealContainsPoint(NSMakePoint(1, 300), window, sidebar, YES, NO, YES, YES) &&
+           NPTabRevealContainsPoint(NSMakePoint(235, 300), window, sidebar, YES, YES, NO, NO),
+           @"The revealed sidebar includes the resize grip and leaves the fullscreen titlebar corner clear.");
+    Expect(!NPTabRevealContainsPoint(NSMakePoint(300, 200), window, sidebar, YES, YES, NO, NO) &&
+           !NPTabRevealContainsPoint(NSMakePoint(-1, 300), window, sidebar, YES, YES, NO, NO) &&
+           !NPTabRevealContainsPoint(NSMakePoint(440, 501), window, top, NO, NO, NO, NO),
            @"The editor and positions outside the window do not reveal tabs.");
 
     NSString *suite = [@"org.example.notepad.auto-hide-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
@@ -2324,10 +2330,12 @@ static void TestSettingsSearch(void) {
 }
 
 static void TestTabSidebarLayout(void) {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 240)
+    TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 240)
                                                    styleMask:NSWindowStyleMaskTitled
                                                      backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
+    window.testKeyWindow = YES;
+    window.testPointer = NSMakePoint(-1, -1);
     NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
     NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
     strip.leadingReservedWidth = 100;
@@ -2359,7 +2367,27 @@ static void TestTabSidebarLayout(void) {
            @"Long sidebar lists scroll vertically and hide the top bar overflow button.");
     NSRect addFrame = add.frame;
     Expect(!NSIsEmptyRect(addFrame) && NSContainsRect(strip.bounds, addFrame) &&
-           !NSIntersectsRect(addFrame, scroller.frame), @"The New Tab button stays outside the sidebar's scrolling list.");
+           NSMinY(addFrame) >= NSMaxY(scroller.frame), @"The New Tab button stays above the sidebar's scrolling list.");
+
+    NSCursor *originalCursor = NSCursor.currentCursor;
+    NSPoint tabCenter = NSMakePoint(NSMidX(firstInWindow), NSMidY(firstInWindow));
+    [NSCursor.IBeamCursor set];
+    [strip mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:tabCenter modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0]];
+    Expect(NSCursor.currentCursor == NSCursor.arrowCursor, @"Hovering a sidebar tab resets the editor's insertion cursor.");
+    NSView *cover = [[NSView alloc] initWithFrame:[window.contentView convertRect:firstInWindow fromView:nil]];
+    [window.contentView addSubview:cover positioned:NSWindowAbove relativeTo:strip];
+    [NSCursor.IBeamCursor set];
+    [strip mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:tabCenter modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:2 clickCount:0 pressure:0]];
+    Expect(NSCursor.currentCursor == NSCursor.IBeamCursor, @"A popup covering a sidebar tab keeps its own cursor.");
+    [cover removeFromSuperview];
+    NSPoint gripCenter = [strip convertPoint:NSMakePoint(NSMaxX(strip.bounds) - 6, NSMidY(strip.bounds)) toView:nil];
+    [NSCursor.resizeLeftRightCursor set];
+    [strip mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:gripCenter modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:3 clickCount:0 pressure:0]];
+    Expect(NSCursor.currentCursor == NSCursor.resizeLeftRightCursor, @"The tab tracking leaves the resize grip cursor alone.");
+    [originalCursor set];
 
     NSRect startViewport = scroller.documentVisibleRect;
     Expect(NSContainsRect(NSInsetRect(startViewport, -0.5, -0.5), first.frame),
@@ -2433,7 +2461,8 @@ static void TestNoteSearchLayout(void) {
                                                    styleMask:NSWindowStyleMaskTitled
                                                      backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
-    NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
+    NSImage *plus = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:@"New Tab"];
+    NSButton *add = [NSButton buttonWithImage:plus target:nil action:NULL];
     add.bordered = NO;
     NSBezelStyle originalBezelStyle = add.bezelStyle;
     NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
@@ -2483,21 +2512,33 @@ static void TestNoteSearchLayout(void) {
     [window.contentView layoutSubtreeIfNeeded];
     searchFrame = [search convertRect:search.bounds toView:strip];
     Expect(!search.hidden && !NSIsEmptyRect(searchFrame) && NSContainsRect(strip.bounds, searchFrame) &&
-           fabs(NSMidY(searchFrame) - (NSHeight(strip.bounds) - 26)) < 0.5 &&
-           NSMinX(searchFrame) >= 90 && NSMinY(searchFrame) >= NSMaxY(scroller.frame) &&
-           NSMaxY(add.frame) < NSMinY(scroller.frame) && NSEqualRects(add.frame, originalSidebarAddFrame) &&
+           NSContainsRect(strip.bounds, add.frame) && fabs(NSWidth(searchFrame) - NSWidth(add.frame)) < 0.5 &&
+           fabs(NSMidY(searchFrame) - NSMidY(add.frame)) < 0.5 &&
+           NSMaxX(searchFrame) <= NSMinX(add.frame) &&
+           NSMinY(searchFrame) >= NSMaxY(scroller.frame) && NSMaxY(searchFrame) <= NSHeight(strip.bounds) - 52 &&
+           fabs(NSMinX(searchFrame) - NSMinX(originalSidebarAddFrame)) < 0.5 &&
+           fabs(NSMaxX(add.frame) - NSMaxX(originalSidebarAddFrame)) < 0.5 &&
            allTabs.hidden && scroller.hasVerticalScroller,
-           @"Search fits beside the lights and New tab stays below the same sidebar list.");
+           @"Search and New Tab share the width equally in a row above the sidebar tabs and below the window buttons.");
+    NSRect sidebarAddFrame = add.frame;
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:document.subviews.firstObject];
+    Expect(NSEqualRects(sidebarAddFrame, add.frame) && NSEqualRects(searchFrame, search.frame),
+           @"Scrolling between the first and last note keeps both sidebar controls pinned.");
+    CGFloat betweenActions = (NSMaxX(searchFrame) + NSMinX(sidebarAddFrame)) / 2;
+    Expect([strip insertionIndexAtPoint:NSMakePoint(NSMidX(searchFrame), NSMidY(searchFrame))] == NSNotFound &&
+           [strip insertionIndexAtPoint:NSMakePoint(NSMidX(sidebarAddFrame), NSMidY(sidebarAddFrame))] == NSNotFound &&
+           [strip insertionIndexAtPoint:NSMakePoint(betweenActions, NSMidY(sidebarAddFrame))] == NSNotFound,
+           @"The sidebar toolbar is excluded from tab reorder targets.");
     NSSize sidebarIcon = search.image.size;
     Expect(topIcon.width > sidebarIcon.width && topIcon.height > sidebarIcon.height &&
            NSWidth(search.frame) >= sidebarIcon.width,
            @"The top magnifier is larger without growing the sidebar icon or its hit target.");
-    Expect(!search.bordered && !add.bordered,
-           @"Sidebar Search and New tab use borderless controls.");
+    Expect(!search.bordered && !add.bordered && search.image && add.image && !add.transparent,
+           @"Both sidebar actions show their icons in the paired layout.");
     strip.showsNoteSearch = NO;
     Expect(search.hidden && NSEqualRects(add.frame, originalSidebarAddFrame) &&
-           !add.bordered && add.bezelStyle == originalBezelStyle,
-           @"Disabling search restores the single sidebar New Tab control.");
+           !add.bordered && add.transparent && add.bezelStyle == originalBezelStyle,
+           @"Disabling search restores the full-width labelled New Tab control.");
     strip.showsTabsInSidebar = NO;
     Expect(NSEqualSizes(search.image.size, topIcon), @"Switching back restores the larger top magnifier.");
     [window close];

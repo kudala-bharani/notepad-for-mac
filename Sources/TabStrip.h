@@ -1,7 +1,7 @@
 #import <AppKit/AppKit.h>
 
 BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealRect,
-                              BOOL sidebar, BOOL isVisible);
+                              BOOL sidebar, BOOL isVisible, BOOL fullscreen, BOOL atScreenEdge);
 
 @interface NPTabStrip : NSView
 @property (nonatomic, readonly) NSView *tabDocument;
