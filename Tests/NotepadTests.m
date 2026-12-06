@@ -3,6 +3,7 @@
 #import "EditorTypography.h"
 #import "FeatureOverview.h"
 #import "KanbanBoard.h"
+#import "KanbanView.h"
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
 #import "NoteSearch.h"
@@ -1816,6 +1817,54 @@ static void TestChecklistDragSetting(void) {
     [defaults removePersistentDomainForName:suite];
 }
 
+static void TestKanbanColumnLayout(void) {
+    NPKanbanBoard *board = [NPKanbanBoard new];
+    NPKanbanView *view = [[NPKanbanView alloc] initWithBoard:board update:^BOOL(BOOL (^change)(NPKanbanBoard *)) {
+        return change(board);
+    }];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1000, 600)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentView = view;
+    [view layoutSubtreeIfNeeded];
+
+    NSView *todo = ViewWithIdentifier(view, @"NotepadKanbanColumn0");
+    NSView *doing = ViewWithIdentifier(view, @"NotepadKanbanColumn1");
+    NSView *done = ViewWithIdentifier(view, @"NotepadKanbanColumn2");
+    CGFloat empty = NSHeight(todo.frame);
+    Expect(empty > 0 && fabs(NSHeight(doing.frame) - empty) < 1 && fabs(NSHeight(done.frame) - empty) < 1,
+           @"Empty Kanban panels show their headers and have equal heights.");
+
+    for (NSUInteger index = 0; index < 6; index++) {
+        [board addCard:[NSString stringWithFormat:@"Card %lu", (unsigned long)index] toColumn:NPKanbanColumnToDo];
+    }
+    [view refreshWithBoard:board];
+    [view layoutSubtreeIfNeeded];
+    CGFloat full = NSHeight(todo.frame);
+    Expect(full > empty + 50 && fabs(NSHeight(doing.frame) - empty) < 1 && fabs(NSHeight(done.frame) - empty) < 1,
+           @"Adding cards grows their own panel without stretching empty neighbors.");
+    Expect(fabs(NSMaxY([view convertRect:todo.bounds fromView:todo]) -
+                NSMaxY([view convertRect:done.bounds fromView:done])) < 1,
+           @"Different-height panels align at the top in the wide board.");
+
+    [board moveCardAtIndex:0 fromColumn:NPKanbanColumnToDo toColumn:NPKanbanColumnDoing];
+    [view refreshWithBoard:board];
+    [view layoutSubtreeIfNeeded];
+    Expect(NSHeight(todo.frame) < full && NSHeight(doing.frame) > empty && fabs(NSHeight(done.frame) - empty) < 1,
+           @"Moving a card resizes both affected panels and leaves the third alone.");
+
+    [board removeCardAtIndex:0 inColumn:NPKanbanColumnDoing];
+    [view refreshWithBoard:board];
+    [window setContentSize:NSMakeSize(500, 600)];
+    [view layoutSubtreeIfNeeded];
+    Expect(NSHeight(todo.frame) > empty && fabs(NSHeight(doing.frame) - empty) < 1 &&
+           fabs(NSHeight(done.frame) - empty) < 1 && fabs(NSWidth(todo.frame) - NSWidth(done.frame)) < 1,
+           @"Deleting cards and stacking the panels preserves their independent heights.");
+    [window close];
+    puts("PASS Kanban column layout");
+}
+
 static void TestTabAutoHide(void) {
     NSRect window = NSMakeRect(0, 0, 700, 500);
     NSRect top = NSMakeRect(0, 448, 700, 52);
@@ -2925,6 +2974,7 @@ int main(void) {
         TestMarkdownAndSnapshots();
         TestBlankTabReuse();
         TestSessionRoundTrip();
+        TestKanbanColumnLayout();
         TestKanbanRoundTrip();
         TestKanbanReordering();
         printf("PASS %lu assertions\n", (unsigned long)assertionCount);

@@ -181,8 +181,21 @@ static void FillSurface(NSBox *box, NSView *view) {
         NSBox *panel = BoardSurface(NPAppearanceGray(0.985, 0.125), 11);
         panel.identifier = [NSString stringWithFormat:@"NotepadKanbanColumn%lu", (unsigned long)column];
         FillSurface(panel, body);
-        [_columns addArrangedSubview:panel];
-        [widths addObject:[panel.widthAnchor constraintEqualToAnchor:_columns.widthAnchor]];
+        // The stack can stretch the drop area without stretching the visible column.
+        NSView *dropArea = [[NSView alloc] initWithFrame:NSZeroRect];
+        panel.translatesAutoresizingMaskIntoConstraints = NO;
+        [dropArea addSubview:panel];
+        NSLayoutConstraint *preferredBottom = [panel.bottomAnchor constraintEqualToAnchor:dropArea.bottomAnchor];
+        preferredBottom.priority = 1;
+        [NSLayoutConstraint activateConstraints:@[
+            [panel.topAnchor constraintEqualToAnchor:dropArea.topAnchor],
+            [panel.leadingAnchor constraintEqualToAnchor:dropArea.leadingAnchor],
+            [panel.trailingAnchor constraintEqualToAnchor:dropArea.trailingAnchor],
+            [panel.bottomAnchor constraintLessThanOrEqualToAnchor:dropArea.bottomAnchor],
+            preferredBottom,
+        ]];
+        [_columns addArrangedSubview:dropArea];
+        [widths addObject:[dropArea.widthAnchor constraintEqualToAnchor:_columns.widthAnchor]];
         [lists addObject:cards];
     }
     _compactWidths = [widths copy];
@@ -352,8 +365,8 @@ static void FillSurface(NSBox *box, NSView *view) {
     NSPoint point = [document convertPoint:windowPoint fromView:nil];
     if (!NSPointInRect(point, document.visibleRect)) return nil;
     for (NPKanbanColumn column = NPKanbanColumnToDo; column < NPKanbanColumnCount; column++) {
-        NSView *panel = self.columns.arrangedSubviews[column];
-        if (!NSPointInRect(point, [document convertRect:panel.bounds fromView:panel])) continue;
+        NSView *dropArea = self.columns.arrangedSubviews[column];
+        if (!NSPointInRect(point, [document convertRect:dropArea.bounds fromView:dropArea])) continue;
         NSStackView *list = self.cardLists[column];
         NSRect listRect = [document convertRect:list.bounds fromView:list];
         NSUInteger count = [self.board cardsInColumn:column].count;
