@@ -1,5 +1,4 @@
 #import "NoteSearchResults.h"
-#import "Appearance.h"
 
 @interface NPNoteSearchResultRow : NSObject
 @property (nonatomic, strong) NPNoteSearchGroup *group;
@@ -47,15 +46,7 @@
     self.table.dataSource = self;
     self.table.delegate = self;
     scroll.documentView = self.table;
-    NSBox *surface = [[NSBox alloc] initWithFrame:scroll.frame];
-    surface.boxType = NSBoxCustom;
-    surface.cornerRadius = 9;
-    surface.borderWidth = 1;
-    surface.borderColor = NPAppearanceGray(0.91, 0.20);
-    surface.fillColor = NPAppearanceGray(0.985, 0.125);
-    surface.contentViewMargins = NSMakeSize(1, 1);
-    surface.contentView = scroll;
-    self.view = surface;
+    self.view = scroll;
 }
 
 - (void)viewDidLayout {
@@ -119,7 +110,7 @@
     [cell addSubview:label];
     cell.textField = label;
     [NSLayoutConstraint activateConstraints:@[
-        [label.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:row.match ? 24 : 12],
+        [label.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:row.match ? 21 : 10],
         [label.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-12],
         [label.topAnchor constraintEqualToAnchor:cell.topAnchor constant:6],
         [label.bottomAnchor constraintEqualToAnchor:cell.bottomAnchor constant:-6],

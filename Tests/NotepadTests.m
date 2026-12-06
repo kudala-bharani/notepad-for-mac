@@ -1557,8 +1557,12 @@ static void TestNoteSearchPopup(void) {
     NSArray<NPNoteSearchGroup *> *groups = NPSearchNotes(@[draft], @"result");
     [popup showGroups:groups];
     [root layoutSubtreeIfNeeded];
-    Expect(!popup.results.view.hidden && NSHeight(popup.results.view.frame) > 260,
-           @"Populated note search expands to a scrollable list.");
+    NSBox *separator = (NSBox *)ViewWithIdentifier(panel, @"NotepadNoteSearchSeparator");
+    NSScrollView *resultsScroll = (NSScrollView *)popup.results.view;
+    Expect(separator.boxType == NSBoxSeparator && separator.superview &&
+           [resultsScroll isKindOfClass:NSScrollView.class] && !resultsScroll.drawsBackground &&
+           !resultsScroll.hidden && NSHeight(resultsScroll.frame) > 260,
+           @"Populated search uses a clear scrolling list with one divider under the search field.");
     [popup.results moveSelectionBy:-1];
     [popup.results openSelectedResult];
     Expect(opened == groups.firstObject.matches.lastObject,
@@ -1579,10 +1583,11 @@ static void TestNoteSearchPopup(void) {
     Expect(fieldEditor && window.firstResponder == fieldEditor,
            @"The resized popup accepts field editing before clearing the query.");
     [popup clearResults];
+    Expect(!separator.superview, @"Clearing the query removes the result divider.");
     [root layoutSubtreeIfNeeded];
     CGFloat collapsedContentHeight = NSHeight(popup.searchField.superview.bounds);
     Expect(popup.results.view.hidden && !popup.results.view.superview && NSHeight(panel.frame) < 80 &&
-           fabs(collapsedContentHeight - (NSHeight(popup.searchField.frame) + 24)) < 1,
+           fabs(collapsedContentHeight - (NSHeight(popup.searchField.frame) + 16)) < 1,
            @"Clearing search detaches results and leaves only the field and its padding.");
     Expect(window.firstResponder == fieldEditor && popup.searchField.currentEditor == fieldEditor,
            @"Clearing search keeps focus in the same field editor.");

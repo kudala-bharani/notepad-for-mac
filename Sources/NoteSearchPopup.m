@@ -1,9 +1,27 @@
 #import "NoteSearchPopup.h"
 #import "Appearance.h"
 
+@interface NPNoteSearchFieldCell : NSSearchFieldCell
+@end
+
+@implementation NPNoteSearchFieldCell
+- (void)drawWithFrame:(NSRect)frame inView:(NSView *)controlView {
+    // Keep the search and cancel controls without drawing a second panel outline.
+    [self drawInteriorWithFrame:frame inView:controlView];
+}
+@end
+
+@interface NPNoteSearchField : NSSearchField
+@end
+
+@implementation NPNoteSearchField
++ (Class)cellClass { return NPNoteSearchFieldCell.class; }
+@end
+
 @interface NPNoteSearchPopup ()
 @property (nonatomic, strong, readwrite) NSSearchField *searchField;
 @property (nonatomic, strong, readwrite) NPNoteSearchResults *results;
+@property (nonatomic, strong) NSBox *resultsSeparator;
 @property (nonatomic, strong) NSLayoutConstraint *collapsedBottom;
 @property (nonatomic, strong) NSLayoutConstraint *resultsHeight;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *resultsConstraints;
@@ -14,7 +32,8 @@
 - (instancetype)initWithOpenResult:(void (^)(NPNote *, NPNoteSearchMatch *))openResult {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _searchField = [[NSSearchField alloc] initWithFrame:NSZeroRect];
+        _searchField = [[NPNoteSearchField alloc] initWithFrame:NSZeroRect];
+        _searchField.drawsBackground = NO;
         _searchField.controlSize = NSControlSizeLarge;
         _searchField.font = [NSFont systemFontOfSize:15.5];
         _searchField.textColor = NPAppearanceGray(0.09, 0.93);
@@ -32,16 +51,16 @@
     NSBox *panel = [[NSBox alloc] initWithFrame:NSZeroRect];
     panel.identifier = @"NotepadNoteSearchPopup";
     panel.boxType = NSBoxCustom;
-    panel.cornerRadius = 14;
+    panel.cornerRadius = 11;
     panel.borderWidth = 1;
-    panel.borderColor = NPAppearanceGray(0.91, 0.20);
+    panel.borderColor = NPAppearanceGray(0.88, 0.24);
     panel.fillColor = NPAppearanceGray(1, 0.11);
     panel.contentViewMargins = NSZeroSize;
 
     NSShadow *shadow = [[NSShadow alloc] init];
     shadow.shadowColor = [NSColor.blackColor colorWithAlphaComponent:0.16];
-    shadow.shadowOffset = NSMakeSize(0, -8);
-    shadow.shadowBlurRadius = 24;
+    shadow.shadowOffset = NSMakeSize(0, -5);
+    shadow.shadowBlurRadius = 17;
     panel.shadow = shadow;
 
     NSView *content = panel.contentView;
@@ -50,19 +69,29 @@
     resultsView.translatesAutoresizingMaskIntoConstraints = NO;
     self.searchField.translatesAutoresizingMaskIntoConstraints = NO;
     [content addSubview:self.searchField];
+    NSBox *separator = [[NSBox alloc] initWithFrame:NSZeroRect];
+    separator.boxType = NSBoxSeparator;
+    separator.identifier = @"NotepadNoteSearchSeparator";
+    separator.translatesAutoresizingMaskIntoConstraints = NO;
+    separator.accessibilityElement = NO;
+    self.resultsSeparator = separator;
 
-    self.collapsedBottom = [self.searchField.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-12];
+    self.collapsedBottom = [self.searchField.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-8];
     self.resultsHeight = [resultsView.heightAnchor constraintEqualToConstant:0];
     self.resultsHeight.priority = NSLayoutPriorityWindowSizeStayPut - 1;
     self.resultsConstraints = @[
+        [separator.leadingAnchor constraintEqualToAnchor:self.searchField.leadingAnchor],
+        [separator.trailingAnchor constraintEqualToAnchor:self.searchField.trailingAnchor],
+        [separator.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:6],
+        [separator.heightAnchor constraintEqualToConstant:1],
         [resultsView.leadingAnchor constraintEqualToAnchor:self.searchField.leadingAnchor],
         [resultsView.trailingAnchor constraintEqualToAnchor:self.searchField.trailingAnchor],
-        [resultsView.topAnchor constraintEqualToAnchor:self.searchField.bottomAnchor constant:8],
-        [resultsView.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-12],
+        [resultsView.topAnchor constraintEqualToAnchor:separator.bottomAnchor constant:4],
+        [resultsView.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-8],
         self.resultsHeight,
     ];
     [NSLayoutConstraint activateConstraints:@[
-        [self.searchField.topAnchor constraintEqualToAnchor:content.topAnchor constant:12],
+        [self.searchField.topAnchor constraintEqualToAnchor:content.topAnchor constant:8],
         [self.searchField.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:14],
         [self.searchField.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-14],
         [self.searchField.heightAnchor constraintEqualToConstant:36],
@@ -81,6 +110,7 @@
     NSView *resultsView = self.results.view;
     if (!resultsView.superview) {
         self.collapsedBottom.active = NO;
+        [panel.contentView addSubview:self.resultsSeparator];
         [panel.contentView addSubview:resultsView];
         [NSLayoutConstraint activateConstraints:self.resultsConstraints];
         resultsView.hidden = NO;
@@ -92,6 +122,7 @@
     [NSLayoutConstraint deactivateConstraints:self.resultsConstraints];
     self.results.view.hidden = YES;
     [self.results.view removeFromSuperview];
+    [self.resultsSeparator removeFromSuperview];
     self.collapsedBottom.active = YES;
     [self.results showGroups:@[]];
 }
