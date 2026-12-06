@@ -3,34 +3,33 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.7.7</title>
-            <pubDate>Sat, 05 Dec 2026 12:51:55 -0500</pubDate>
-            <sparkle:version>16</sparkle:version>
-            <sparkle:shortVersionString>1.7.7</sparkle:shortVersionString>
+            <title>1.7.8</title>
+            <pubDate>Sun, 06 Dec 2026 11:32:13 -0500</pubDate>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>1.7.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.7.7
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.7.8
 
-Notepad has a refreshed look, a resizable sidebar, and smoother tab controls.
+Notepad has quieter tab controls, a simpler search popup, and Kanban columns that fit their own cards.
 
 ### Added
 
-- **Resizable sidebar.** Drag the sidebar’s right edge to choose a width, or double-click the edge to reset it. Notepad remembers your chosen width.
+- **Automatically hide tabs.** Turn this on in **Settings → Tabs & Drafts** to reveal the top tab bar or sidebar from the window edge. Press ⌥⌘T to keep the tabs visible.
 
 ### Changed
 
-- **Refreshed appearance.** The tab bar, sidebar, Settings, search, and Kanban board share a more consistent light and dark style. The editor sits in a rounded panel beside the sidebar in a regular window.
-- **Drag to reorder tabs.** Move notes left or right in the top bar, or up or down in the sidebar. This setting now starts on and respects a saved choice.
-- **What’s New opens first.** Settings starts on **What’s New**, with highlights for the installed version.
-- **Always show the tab bar.** The top bar now stays visible by default with a single note, so **New Tab** is easy to reach.
+- **Automatically check for updates.** Checks start on by default and respect your saved choice. You can change this in **Settings → Updates**.
+- **Search across notes.** The popup uses a simpler layout and keeps highlighted matches and keyboard navigation. The top bar has a larger search icon.
+- **Note tab titles.** Note tabs show their titles without first-letter badges. Settings and Kanban keep their own icons.
 
 ### Fixed
 
-- **Tab sizing and hover.** Crowded tabs fit around the window controls and use **All Tabs** for overflow. Moving the pointer between tabs clears the previous hover, even after scrolling or dragging.
-- **Settings and sidebar width.** Opening Settings respects your sidebar width. Settings uses its compact category picker when space is limited.
+- **Blank tabs.** New Tab reuses an existing untouched blank note and focuses its editor.
+- **Kanban columns.** Each column grows with its own cards. Empty columns can still receive dropped cards.
 
 The notarized universal disk image supports Apple silicon and Intel Macs running macOS 13 Ventura or later.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.7-preview/Notepad-1.7.7.dmg" length="3419720" type="application/octet-stream" sparkle:edSignature="CraeJGiJIsQsdTt4GSqUzga78QNNHX1Az67zxdV+8wPb7YgvxWUcrKe8CjNfmwCT+RZG6e2heN+utyOhDC1tDQ=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.8-preview/Notepad-1.7.8.dmg" length="3412194" type="application/octet-stream" sparkle:edSignature="Y0kZXVAZJAsQ0mJOadEDxPum0ZbpGdR4nHfRKujTQzFTwYcvYv8gi5SG7RqQ+mdIRZPcjsarWkNwGrvKqeiKCQ=="/>
         </item>
     </channel>
 </rss>
