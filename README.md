@@ -14,7 +14,9 @@ This started as something I built for myself. I’m sharing it for anyone who wa
 
 ## Settings and writing
 
-On a fresh install, Notepad opens a short overview of its features and where to find them. Choose **Start Writing** to open a blank note in the plain-text editor. Open or save `.txt` and Markdown files, keep notes in tabs, and use Find and Undo within each note. Choose **Notepad → Settings…** or press **⌘,** to open Settings in a tab. Optional editing tools start off on a fresh install.
+On a fresh install, Notepad opens a short overview of its features and where to find them. Choose **Start Writing** to open a blank note in the plain-text editor. Open or save `.txt` and Markdown files, keep notes in tabs, and use Find and Undo within each note. Optional editing tools start off on a fresh install.
+
+Choose **Notepad → Settings…** or press **⌘,** to open Settings in a tab. The first time you open Settings after launching Notepad, **What’s New** shows highlights for your installed version. Switch sections from the Settings sidebar or use the category picker in a narrow window.
 
 Use **Find a setting** to search across Settings sections. Change a setting directly in the results or click its section and group heading to jump to it. In Settings, **⌘F** focuses search, and Escape clears the query.
 
@@ -38,11 +40,11 @@ Use **Add Card** to write a plain-text card in any column. Drag a card to reorde
 
 ### Tabs & Drafts
 
-- **Show tabs in a sidebar** lists tabs on the left. Drag the sidebar’s right edge to resize it, or double-click the edge to reset its width. The top tab bar shrinks tabs as space runs out. Use **All Tabs** to find a tab when the bar fills up.
-- **Always show the tab bar** is on by default so you can click **New Tab** even with a single note.
-- **Drag to reorder tabs** lets you drag a note left or right in the top bar, or up or down in the sidebar. Nearby tabs slide aside, and Notepad saves the new order with your drafts.
+- **Show tabs in a sidebar** lists tabs on the left, with **+ New tab** below them. Drag the sidebar’s right edge to resize it, or double-click the edge to reset its width. Notepad remembers your chosen width.
+- **Always show the tab bar** is on by default. With one top tab, the **+** button stays visible beside it. With several top tabs, move the pointer over the bar to reveal **+**. As space runs out, the tabs shrink. Use **All Tabs** to reach tabs that are out of view.
+- **Drag to reorder tabs** is on by default and respects your saved preference. Drag a tab left or right in the top bar, or up or down in the sidebar. Nearby tabs slide aside, and Notepad saves the new order with your drafts.
 - **Restore tabs and drafts on launch** is on by default and reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
-- **Search across notes** adds a magnifying-glass button to the tab bar or sidebar. Click it or press **⇧⌘F** to open the centered search panel. Results are grouped by note and highlight matches in titles and sentences. Click a result, or use the arrow keys and **Return** to jump to the match. **⌘F** finds text in the current note.
+- **Search across notes** adds a magnifying-glass button at the right end of the top bar or in the sidebar header. Click it or press **⇧⌘F** to open the centered search panel. Results are grouped by note and highlight matches in titles and sentences. Click a result, or use the arrow keys and **Return** to jump to the match. **⌘F** finds text in the current note.
 
 ### Appearance
 
@@ -119,6 +121,7 @@ Open a `.md` or `.markdown` file with formatting off to edit its source text. Sa
 | ⌘S | Save the current tab as a file |
 | ⇧⌘S | Save As |
 | ⌘F | Find in the current note |
+| ⇧⌘F | Find across open notes when **Search across notes** is enabled |
 | ⌘G / ⇧⌘G | Find next or previous match |
 | ⌘Z / ⇧⌘Z | Undo / redo |
 | ⌘B / ⌘I | Apply bold or italic to selected text with Markdown enabled |
@@ -135,7 +138,7 @@ You can remove the downloaded ZIP and source folder after installation. Move any
 
 ## Build and contribute
 
-Notepad is written in Objective-C using AppKit and Foundation.
+Notepad uses Objective-C with AppKit and Foundation for its editor and SwiftUI for parts of the tab bar and sidebar. Building from source requires Apple’s Command Line Tools or Xcode with Swift and the macOS 13.3 SDK or later.
 
 To build without installing, run this from the repository folder on your Mac.
 
@@ -155,4 +158,4 @@ This is an early community release. Native editing behavior and draft recovery a
 
 ## License
 
-[MIT](LICENSE). Created by Kudala Bharani Kumar Reddy.
+[MIT](LICENSE). Created by Kudala Bharani Kumar Reddy. The tab bar and sidebar include [MIT-licensed components from Search](Resources/Search-LICENSE.txt).
