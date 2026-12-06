@@ -40,10 +40,11 @@ Use **Add Card** to write a plain-text card in any column. Drag a card to reorde
 
 ### Tabs & Drafts
 
-- **Show tabs in a sidebar** lists tabs on the left, with **New Tab** and optional **Search** buttons above them. Drag the sidebar’s right edge to resize it, or double-click the edge to reset its width. Notepad remembers your chosen width.
+- **Show tabs in a sidebar** lists tabs on the left, with **New Tab** and optional **Search** buttons above them. Drag the sidebar’s right edge to resize it, or double-click the edge to reset its width. Notepad remembers your chosen width. Drag an empty part of the sidebar to move the window.
 - **Automatically hide tabs** lets you move the pointer to the window edge to slide the tabs into view. Press **⌥⌘T** to keep them visible and give the editor its own space.
 - **Always show the tab bar** is on by default. With one top tab, the **+** button stays visible beside it. With several top tabs, move the pointer over the bar to reveal **+**. As space runs out, the tabs shrink. Use **All Tabs** to reach tabs that are out of view.
 - **Drag to reorder tabs** is on by default and respects your saved preference. Drag a tab left or right in the top bar, or up or down in the sidebar. Nearby tabs slide aside, and Notepad saves the new order with your drafts.
+- **Pinned tabs** keeps important notes in a compact group. Right-click a note tab and choose **Pin Tab**, or use the **Window** menu. Pins appear below the sidebar controls or at the left of the top tab bar. Turn off the option to return to your ordinary tab order.
 - **Restore tabs and drafts on launch** is on by default and reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
 - **Search across notes** adds a magnifying-glass button at the right end of the top bar or in the sidebar header. Click it or press **⇧⌘F** to open the centered search panel. Results are grouped by note and highlight matches in titles and sentences. Click a result, or use the arrow keys and **Return** to jump to the match. **⌘F** finds text in the current note.
 
