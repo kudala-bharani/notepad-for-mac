@@ -8,6 +8,7 @@ BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealR
 @property (nonatomic, readonly) NSButton *searchButton;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL showsNoteSearch;
+@property (nonatomic) BOOL animatesPeek;
 // Insets for controls hosted by the window title bar, used only with top tabs.
 @property (nonatomic) CGFloat leadingReservedWidth;
 @property (nonatomic) CGFloat trailingReservedWidth;

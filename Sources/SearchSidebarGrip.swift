@@ -96,6 +96,7 @@ private final class GripState: ObservableObject {
     @Published var hovering = false
     @Published var dragging = false
     @Published var cardStyle = true
+    @Published var animatesPeek = false
     @Published var release = 0
 }
 
@@ -106,7 +107,11 @@ private struct GripContent: View {
         EdgeGrip(lit: state.hovering || state.dragging)
             .offset(x: state.cardStyle ? 1.5 : -2.5)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(ResizeEdgeCursor(hover: { state.hovering = $0 }, release: state.release))
+            .overlay {
+                if !state.animatesPeek {
+                    ResizeEdgeCursor(hover: { state.hovering = $0 }, release: state.release)
+                }
+            }
             .accessibilityHidden(true)
     }
 }
@@ -134,6 +139,16 @@ public final class SearchSidebarGrip: NSView {
         set {
             guard state.cardStyle != newValue else { return }
             state.cardStyle = newValue
+        }
+    }
+
+    @objc public var animatesPeek: Bool {
+        get { state.animatesPeek }
+        set {
+            guard state.animatesPeek != newValue else { return }
+            state.animatesPeek = newValue
+            setAccessibilityElement(!newValue)
+            if newValue { state.hovering = false }
         }
     }
 
@@ -166,7 +181,7 @@ public final class SearchSidebarGrip: NSView {
     public required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
 
     public override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
+        animatesPeek || super.hitTest(point) == nil ? nil : self
     }
 
     public override var mouseDownCanMoveWindow: Bool { false }
@@ -208,7 +223,7 @@ public final class SearchSidebarGrip: NSView {
 
     private func nudgeWidth(by step: CGFloat) -> Bool {
         let width = min(maximumSidebarWidth, max(minimumSidebarWidth, sidebarWidth + step))
-        guard width != sidebarWidth, let onResize else { return false }
+        guard !animatesPeek, width != sidebarWidth, let onResize else { return false }
         onResize(width, true)
         return true
     }
