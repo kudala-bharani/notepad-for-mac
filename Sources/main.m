@@ -86,7 +86,6 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSButton *closeButton;
 @property (nonatomic, strong) NPSearchTabFace *face;
 @property (nonatomic, copy) NSString *symbol;
-@property (nonatomic) BOOL showsMark;
 @property (nonatomic, copy) NSString *tabTitle;
 @property (nonatomic) BOOL inSidebar;
 @property (nonatomic) BOOL selected;
@@ -120,7 +119,6 @@ static const CGFloat NPCardRadius = 10;
 
 - (void)displayNote:(NPNote *)note selected:(BOOL)selected {
     NSString *title = NPNoteTitle(note);
-    self.showsMark = note.text.length > 0 || note.filePath != nil;
     [self displayTitle:title toolTip:note.filePath ?: title selected:selected];
 }
 
@@ -135,7 +133,7 @@ static const CGFloat NPCardRadius = 10;
 - (void)updateFace {
     self.closeButton.hidden = !self.showsClose;
     BOOL onFrame = self.inSidebar && !(self.window.styleMask & NSWindowStyleMaskFullScreen);
-    [self.face updateWithTitle:self.tabTitle ?: @"" symbol:self.symbol showsMark:self.showsMark selected:self.selected
+    [self.face updateWithTitle:self.tabTitle ?: @"" symbol:self.symbol selected:self.selected
                       hovering:_hovered inSidebar:self.inSidebar onFrame:onFrame compact:self.isCompact
                        carried:_carried rowCarrying:_rowCarrying];
 }
@@ -1299,7 +1297,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSString *title = settings ? @"Settings" : @"Kanban";
         tab.inSidebar = self.showsTabsInSidebar;
         tab.symbol = settings ? @"gearshape" : @"rectangle.split.3x1";
-        tab.showsMark = YES;
         [tab displayTitle:title toolTip:title selected:tab == selected];
         [ordered addObject:tab];
     }

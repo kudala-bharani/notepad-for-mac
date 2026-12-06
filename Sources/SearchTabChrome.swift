@@ -48,41 +48,9 @@ private struct Greys {
     }
 }
 
-/// Search's template mark and its monogram fallback.
-private struct Mark: View {
-    let symbol: String?
-    let letter: String
-    let greys: Greys
-    var size: CGFloat = 15
-
-    var body: some View {
-        Group {
-            if let symbol {
-                Image(systemName: symbol)
-                    .renderingMode(.template)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .foregroundStyle(SearchPalette.ink.opacity(0.75))
-                    .padding(size * 0.06)
-                    .frame(width: size, height: size)
-            } else {
-                Text(letter)
-                    .font(.system(size: size * 0.56, weight: .medium))
-                    .foregroundStyle(greys.muted)
-                    .frame(width: size, height: size)
-                    .background(
-                        RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
-                            .fill(SearchPalette.ink.opacity(0.06))
-                    )
-            }
-        }
-    }
-}
-
 private struct TabFaceState: Equatable {
     var title = ""
     var symbol: String?
-    var showsMark = false
     var selected = false
     var hovering = false
     var inSidebar = false
@@ -98,7 +66,7 @@ private final class TabFaceModel: ObservableObject {
     @Published var state = TabFaceState()
 }
 
-/// The tab's native actions remain in AppKit. The label, mark, and continuous
+/// The tab's native actions remain in AppKit. The label, icons, and continuous
 /// pill are Search's SwiftUI presentation, with note data in place of pages.
 private struct TabFace: View {
     @ObservedObject var model: TabFaceModel
@@ -111,11 +79,19 @@ private struct TabFace: View {
     var body: some View {
         Group {
             if state.compact {
-                if state.showsClose { cross } else { mark }
+                if state.showsClose {
+                    cross
+                } else if let symbol = state.symbol {
+                    utilityIcon(symbol)
+                } else {
+                    title
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 7)
+                }
             } else if state.inSidebar {
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
-                        if state.showsMark { mark }
+                        if let symbol = state.symbol { utilityIcon(symbol) }
                         title
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,7 +101,7 @@ private struct TabFace: View {
                 }
             } else {
                 HStack(spacing: 6) {
-                    if state.showsMark { mark }
+                    if let symbol = state.symbol { utilityIcon(symbol) }
                     title
                     Spacer(minLength: 2)
                     ZStack {
@@ -171,8 +147,14 @@ private struct TabFace: View {
             .foregroundStyle(colour)
     }
 
-    private var mark: some View {
-        Mark(symbol: state.symbol, letter: state.title.first.map { String($0).uppercased() } ?? "", greys: greys)
+    private func utilityIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .renderingMode(.template)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .foregroundStyle(SearchPalette.ink.opacity(0.75))
+            .padding(0.9)
+            .frame(width: 15, height: 15)
     }
 
     private var cross: some View {
@@ -203,10 +185,10 @@ public final class SearchTabFace: NSView {
 
     public override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    @objc(updateWithTitle:symbol:showsMark:selected:hovering:inSidebar:onFrame:compact:carried:rowCarrying:)
-    public func update(title: String, symbol: String?, showsMark: Bool, selected: Bool, hovering: Bool, inSidebar: Bool,
+    @objc(updateWithTitle:symbol:selected:hovering:inSidebar:onFrame:compact:carried:rowCarrying:)
+    public func update(title: String, symbol: String?, selected: Bool, hovering: Bool, inSidebar: Bool,
                 onFrame: Bool, compact: Bool, carried: Bool, rowCarrying: Bool) {
-        let state = TabFaceState(title: title, symbol: symbol, showsMark: showsMark, selected: selected,
+        let state = TabFaceState(title: title, symbol: symbol, selected: selected,
                                  hovering: hovering, inSidebar: inSidebar, onFrame: onFrame,
                                  compact: compact, carried: carried, rowCarrying: rowCarrying)
         if model.state != state { model.state = state }
