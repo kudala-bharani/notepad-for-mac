@@ -154,6 +154,19 @@ static NPNote *NPNoteWithID(NSArray<NPNote *> *notes, NSString *identifier) {
     return nil;
 }
 
+static BOOL NPNoteIsBlankPlaceholder(NPNote *note) {
+    return note && !note.dirty && !note.filePath && !note.text.length && !note.formatting.count;
+}
+
+static NPNote *NPBlankPlaceholder(NSArray<NPNote *> *notes, NSString *selectedID) {
+    NPNote *selected = NPNoteWithID(notes, selectedID);
+    if (NPNoteIsBlankPlaceholder(selected)) return selected;
+    for (NPNote *note in notes) {
+        if (NPNoteIsBlankPlaceholder(note)) return note;
+    }
+    return nil;
+}
+
 @interface NPSession ()
 @property (nonatomic, copy, readwrite) NSArray<NPNote *> *savedNotes;
 @property (nonatomic, copy, nullable) NSString *savedSelectedID;
@@ -179,6 +192,15 @@ static NPNote *NPNoteWithID(NSArray<NPNote *> *notes, NSString *identifier) {
         _savedNotes = @[];
     }
     return self;
+}
+
+- (NPNote *)noteForNewTab {
+    NPNote *note = NPBlankPlaceholder(self.notes, self.selectedID);
+    if (!note) {
+        note = [NPNote new];
+        [self.notes addObject:note];
+    }
+    return note;
 }
 
 - (void)deferOpenNotes {
@@ -266,6 +288,13 @@ static NPNote *NPNoteWithID(NSArray<NPNote *> *notes, NSString *identifier) {
     }
 
     session.selectedID = NPNoteWithID(session.notes, selectedID == NSNull.null ? nil : selectedID).identifier;
+    NPNote *placeholder = NPBlankPlaceholder(session.notes, session.selectedID);
+    if (placeholder) {
+        NSIndexSet *duplicates = [session.notes indexesOfObjectsPassingTest:^BOOL(NPNote *note, NSUInteger index, BOOL *stop) {
+            return note != placeholder && NPNoteIsBlankPlaceholder(note);
+        }];
+        [session.notes removeObjectsAtIndexes:duplicates];
+    }
     if (version == 2) {
         session.savedNotes = savedNotes;
         session.savedSelectedID = NPNoteWithID(savedNotes, savedSelectedID == NSNull.null ? nil : savedSelectedID).identifier;
