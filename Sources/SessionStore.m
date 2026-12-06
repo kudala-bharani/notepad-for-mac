@@ -15,7 +15,7 @@ static NSError *NPInvalidSessionError(void) {
 }
 
 static BOOL NPIsBoolean(id value) {
-    return value == @YES || value == @NO;
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
 }
 
 static BOOL NPReadUnsigned(id value, NSUInteger *result) {
@@ -51,6 +51,10 @@ static BOOL NPReadUnsigned(id value, NSUInteger *result) {
     return self;
 }
 
+- (BOOL)isPinnable {
+    return self.dirty || self.filePath != nil || self.text.length > 0 || self.formatting.count > 0;
+}
+
 @end
 
 static NSDictionary *NPEncodeNote(NPNote *note) {
@@ -66,6 +70,7 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
         @"fileModificationDate": modificationDate,
         @"fileEncoding": @(note.fileEncoding),
         @"dirty": @(note.dirty),
+        @"pinned": @(note.pinned),
         @"markdownEnabled": @(note.needsMarkdownImport),
         @"formatting": (id)note.formatting ?: NSNull.null,
         @"selectionLocation": @(location),
@@ -84,6 +89,7 @@ static NPNote *NPDecodeNote(id value) {
     id modificationDate = value[@"fileModificationDate"];
     id fileEncoding = value[@"fileEncoding"];
     id dirty = value[@"dirty"];
+    id pinned = value[@"pinned"];
     id markdownEnabled = value[@"markdownEnabled"];
     id formatting = value[@"formatting"];
     NSUInteger location;
@@ -116,6 +122,7 @@ static NPNote *NPDecodeNote(id value) {
     note.dirty = [dirty boolValue];
     note.needsMarkdownImport = markdownEnabled ? [markdownEnabled boolValue] : NPPathUsesMarkdown(note.filePath);
     if ([formatting isKindOfClass:NSDictionary.class]) note.formatting = formatting;
+    note.pinned = note.pinnable && NPIsBoolean(pinned) && [pinned boolValue];
     location = MIN(location, note.text.length);
     note.selection = NSMakeRange(location, MIN(length, note.text.length - location));
     return note;
@@ -155,7 +162,7 @@ static NPNote *NPNoteWithID(NSArray<NPNote *> *notes, NSString *identifier) {
 }
 
 static BOOL NPNoteIsBlankPlaceholder(NPNote *note) {
-    return note && !note.dirty && !note.filePath && !note.text.length && !note.formatting.count;
+    return note && !note.pinnable;
 }
 
 static NPNote *NPBlankPlaceholder(NSArray<NPNote *> *notes, NSString *selectedID) {
@@ -174,14 +181,43 @@ static NPNote *NPBlankPlaceholder(NSArray<NPNote *> *notes, NSString *selectedID
 
 @implementation NPSession
 
-- (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index {
-    NSUInteger source = [self.notes indexOfObjectIdenticalTo:note];
-    if (source == NSNotFound || index > self.notes.count) return NO;
+static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger index) {
+    NSUInteger source = [notes indexOfObjectIdenticalTo:note];
+    if (source == NSNotFound || index > notes.count) return NO;
     NSUInteger destination = index > source ? index - 1 : index;
     if (source == destination) return NO;
-    [self.notes removeObjectAtIndex:source];
-    [self.notes insertObject:note atIndex:destination];
+    [notes removeObjectAtIndex:source];
+    [notes insertObject:note atIndex:destination];
     return YES;
+}
+
+- (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index {
+    return MoveNote(self.notes, note, index);
+}
+
+- (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index keepingPinnedPositions:(BOOL)keepingPinnedPositions {
+    if (!keepingPinnedPositions) return [self moveNote:note toInsertionIndex:index];
+    if (note.pinned) return NO;
+
+    NSMutableArray<NPNote *> *ordinary = [NSMutableArray array];
+    NSMutableIndexSet *slots = [NSMutableIndexSet indexSet];
+    [self.notes enumerateObjectsUsingBlock:^(NPNote *candidate, NSUInteger position, BOOL *stop) {
+        if (!candidate.pinned) {
+            [ordinary addObject:candidate];
+            [slots addIndex:position];
+        }
+    }];
+    if (!MoveNote(ordinary, note, index)) return NO;
+    [self.notes replaceObjectsAtIndexes:slots withObjects:ordinary];
+    return YES;
+}
+
+- (NSArray<NPNote *> *)notesInTabOrderWithPinning:(BOOL)pinning {
+    if (!pinning) return [self.notes copy];
+    NSMutableArray<NPNote *> *ordered = [NSMutableArray arrayWithCapacity:self.notes.count];
+    for (NPNote *note in self.notes) if (note.pinned) [ordered addObject:note];
+    for (NPNote *note in self.notes) if (!note.pinned) [ordered addObject:note];
+    return ordered;
 }
 
 - (instancetype)init {
@@ -206,7 +242,7 @@ static NPNote *NPBlankPlaceholder(NSArray<NPNote *> *notes, NSString *selectedID
 - (void)deferOpenNotes {
     NSMutableArray<NPNote *> *savedNotes = [self.savedNotes mutableCopy];
     for (NPNote *note in self.notes) {
-        if (!note.text.length && !note.formatting.count && !note.filePath) continue;
+        if (!note.text.length && !note.formatting.count && !note.filePath && !note.pinned) continue;
         [savedNotes addObject:note];
         if ([note.identifier isEqualToString:self.selectedID]) self.savedSelectedID = note.identifier;
     }

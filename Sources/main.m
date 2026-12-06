@@ -102,6 +102,8 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NPSearchTabFace *face;
 @property (nonatomic, copy) NSString *symbol;
 @property (nonatomic, copy) NSString *tabTitle;
+@property (nonatomic, strong) NSMenuItem *pinActionItem;
+@property (nonatomic) BOOL pinningEnabled;
 @property (nonatomic) BOOL inSidebar;
 @property (nonatomic) BOOL selected;
 - (void)displayTitle:(NSString *)title toolTip:(NSString *)toolTip selected:(BOOL)selected;
@@ -123,17 +125,43 @@ static const CGFloat NPCardRadius = 10;
     self.selectButton.toolTip = toolTip;
     self.closeButton.accessibilityLabel = [NSString stringWithFormat:@"Close %@", title];
     __weak NSButton *close = self.closeButton;
-    self.selectButton.accessibilityCustomActions = @[[[NSAccessibilityCustomAction alloc]
+    NSMutableArray<NSAccessibilityCustomAction *> *actions = [NSMutableArray arrayWithObject:[[NSAccessibilityCustomAction alloc]
         initWithName:self.closeButton.accessibilityLabel handler:^BOOL {
             NSButton *button = close;
             return button && [button sendAction:button.action to:button.target];
         }]];
+    if (self.pinActionItem) {
+        __weak NSMenuItem *pin = self.pinActionItem;
+        [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:self.pinActionItem.title handler:^BOOL {
+            NSMenuItem *item = pin;
+            return item && [NSApp sendAction:item.action to:item.target from:item];
+        }]];
+    }
+    self.selectButton.accessibilityCustomActions = actions;
     self.selected = selected;
     [self updateFace];
 }
 
 - (void)displayNote:(NPNote *)note selected:(BOOL)selected {
     NSString *title = NPNoteTitle(note);
+    self.symbol = self.pinningEnabled && note.pinned ? @"pin.fill" : nil;
+    if (self.pinningEnabled && note.pinnable) {
+        if (!self.pinActionItem) {
+            NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+            self.pinActionItem = [menu addItemWithTitle:@"Pin Tab" action:@selector(toggleNotePin:) keyEquivalent:@""];
+            self.pinActionItem.target = self.selectButton.target;
+            self.pinActionItem.representedObject = note;
+            self.menu = menu;
+            self.selectButton.menu = menu;
+            self.closeButton.menu = menu;
+        }
+        self.pinActionItem.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
+    } else if (self.pinActionItem) {
+        self.pinActionItem = nil;
+        self.menu = nil;
+        self.selectButton.menu = nil;
+        self.closeButton.menu = nil;
+    }
     [self displayTitle:title toolTip:note.filePath ?: title selected:selected];
 }
 
@@ -165,8 +193,12 @@ static const CGFloat NPCardRadius = 10;
     NSRect bounds = self.bounds;
     self.selectButton.frame = bounds;
     self.face.frame = bounds;
-    self.closeButton.frame = NSMakeRect(self.isCompact ? (width - 30) / 2 : width - 30,
-                                       0, 30, NSHeight(bounds));
+    if ([self.symbol isEqualToString:@"pin.fill"]) {
+        self.closeButton.frame = NSMakeRect(0, 0, 23, NSHeight(bounds));
+    } else {
+        self.closeButton.frame = NSMakeRect(self.isCompact ? (width - 30) / 2 : width - 30,
+                                           0, 30, NSHeight(bounds));
+    }
     [self updateFace];
 }
 
@@ -245,6 +277,8 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic) BOOL autoHidesTabs;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL dragToReorderTabs;
+@property (nonatomic) BOOL pinsTabs;
+@property (nonatomic, strong) NSMenuItem *pinTabMenuItem;
 @property (nonatomic) BOOL searchAcrossNotes;
 @property (nonatomic, strong) NSMenuItem *noteSearchMenuItem;
 @property (nonatomic, strong) NPNoteSearchPopup *noteSearchPopup;
@@ -286,6 +320,7 @@ static const CGFloat NPCardRadius = 10;
 - (void)formatBlock:(NSMenuItem *)sender;
 - (void)formatInline:(NSMenuItem *)sender;
 - (void)toggleTask:(id)sender;
+- (void)toggleNotePin:(NSMenuItem *)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
 - (void)pasteMarkdown:(id)sender;
 @end
@@ -454,6 +489,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [window addItem:NSMenuItem.separatorItem];
     [window addItem:MenuItem(@"Select Next Tab", @selector(nextTab:), @"\t", NSEventModifierFlagControl, self)];
     [window addItem:MenuItem(@"Select Previous Tab", @selector(previousTab:), @"\t", NSEventModifierFlagControl | shift, self)];
+    self.pinTabMenuItem = MenuItem(@"Pin Tab", @selector(toggleNotePin:), @"", 0, self);
+    self.pinTabMenuItem.hidden = !self.pinsTabs;
+    [window addItem:self.pinTabMenuItem];
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = window;
     [self updateFormattingMenus];
@@ -576,6 +614,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.autoHidesTabs = [defaults boolForKey:NPAutoHideTabsDefaultsKey];
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
+    self.pinsTabs = [defaults boolForKey:NPPinTabsDefaultsKey];
     self.searchAcrossNotes = [defaults boolForKey:NPSearchAcrossNotesDefaultsKey];
     self.spellCheckingEnabled = [defaults boolForKey:NPSpellCheckDefaultsKey];
     self.clickablePastedURLs = [defaults boolForKey:NPClickablePastedURLsDefaultsKey];
@@ -608,6 +647,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (void)applySettings {
     BOOL wasReorderingEnabled = self.dragToReorderTabs;
     BOOL wasSidebar = self.showsTabsInSidebar;
+    BOOL wasPinningEnabled = self.pinsTabs;
     [self readSettings];
     [self applyTheme];
     [self applyEditorTypography];
@@ -618,9 +658,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self updateFormattingMenus];
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     self.noteSearchMenuItem.hidden = !self.searchAcrossNotes;
+    self.pinTabMenuItem.hidden = !self.pinsTabs;
     [self dismissNoteSearch];
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
-    else if (self.showsTabsInSidebar != wasSidebar || self.dragToReorderTabs != wasReorderingEnabled) [self refreshTabs];
+    else if (self.showsTabsInSidebar != wasSidebar || self.dragToReorderTabs != wasReorderingEnabled ||
+             self.pinsTabs != wasPinningEnabled) [self refreshTabs];
     else [self updateTabLayout];
 }
 
@@ -949,7 +991,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.tabStrip.trailingReservedWidth = self.updateButton ? 48 : 0;
 
     BOOL showsTabs = sidebar || self.searchAcrossNotes || self.alwaysShowsTabs || self.settingsTab ||
-                     self.kanbanTab || self.session.notes.count > 1;
+                     self.kanbanTab || self.session.notes.count > 1 ||
+                     (self.pinsTabs && self.session.notes.firstObject.pinned);
     BOOL newlyFolding = self.autoHidesTabs && !self.tabRevealTrackingArea;
     if (!self.autoHidesTabs || self.keepsTabsVisible) {
         [self setTabNavigationVisible:self.autoHidesTabs || showsTabs];
@@ -1399,6 +1442,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     scroll = [[NSScrollView alloc] initWithFrame:rect];
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     scroll.hasVerticalScroller = YES;
+    scroll.verticalScroller.controlSize = NSControlSizeSmall;
     scroll.autohidesScrollers = YES;
     scroll.borderType = NSNoBorder;
     scroll.automaticallyAdjustsContentInsets = NO;
@@ -1498,17 +1542,18 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self updateTabLayout];
     NSView *document = self.tabStrip.tabDocument;
     NSMutableArray<NPTab *> *ordered = [NSMutableArray array];
+    NSMutableArray<NSView *> *pinnedTabs = [NSMutableArray array];
     NSMutableDictionary<NSString *, NPTab *> *tabsByNote = [NSMutableDictionary dictionary];
-    BOOL canDragNotes = self.dragToReorderTabs && self.session.notes.count > 1;
+    NSArray<NPNote *> *notes = [self.session notesInTabOrderWithPinning:self.pinsTabs];
 
     // Keep each note's tab and editor attached to the same model across selection changes.
-    for (NPNote *note in self.session.notes) {
+    for (NPNote *note in notes) {
         NPTab *tab = self.tabViews[note.identifier] ?: [self makeTab];
         tab.identifier = note.identifier;
         tab.inSidebar = self.showsTabsInSidebar;
+        tab.pinningEnabled = self.pinsTabs;
         [tab displayNote:note selected:note == self.visibleNote];
-        if (canDragNotes) [self.tabStrip enableDraggingForTabButton:tab.selectButton];
-        else [self.tabStrip disableDraggingForTabButton:tab.selectButton];
+        if (self.pinsTabs && note.pinned) [pinnedTabs addObject:tab];
         tabsByNote[note.identifier] = tab;
         [ordered addObject:tab];
     }
@@ -1525,6 +1570,13 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [ordered addObject:tab];
     }
     if (![document.subviews isEqualToArray:ordered]) document.subviews = ordered;
+    self.tabStrip.pinnedTabs = pinnedTabs;
+    BOOL canDragNotes = self.dragToReorderTabs && notes.count - pinnedTabs.count > 1;
+    for (NPNote *note in notes) {
+        NSButton *button = tabsByNote[note.identifier].selectButton;
+        if (canDragNotes && !(self.pinsTabs && note.pinned)) [self.tabStrip enableDraggingForTabButton:button];
+        else [self.tabStrip disableDraggingForTabButton:button];
+    }
     [self.window.contentView layoutSubtreeIfNeeded];
     [self.tabStrip updateLayoutWithUtilityTabs:utilityTabs selectedTab:selected];
 }
@@ -1563,10 +1615,19 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (BOOL)moveNoteTab:(NPTab *)tab toInsertionIndex:(NSUInteger)index {
     NPNote *note = [self noteForTabButton:tab.selectButton];
-    if (!note || !self.dragToReorderTabs || ![self.session moveNote:note toInsertionIndex:index]) return NO;
+    if (!note || !self.dragToReorderTabs ||
+        ![self.session moveNote:note toInsertionIndex:index keepingPinnedPositions:self.pinsTabs]) return NO;
     self.needsSave = YES;
     [self saveSessionShowingError:NO];
     return YES;
+}
+
+- (void)toggleNotePin:(NSMenuItem *)sender {
+    NPNote *note = sender.representedObject ?: self.visibleNote;
+    if (!self.pinsTabs || !note.pinnable || [self.session.notes indexOfObjectIdenticalTo:note] == NSNotFound) return;
+    note.pinned = !note.pinned;
+    [self refreshTabs];
+    [self scheduleSave];
 }
 
 - (void)tabClicked:(NSButton *)button {
@@ -1606,18 +1667,20 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)closeNote:(NPNote *)note {
     if (!note) return;
-    NSUInteger index = [self.session.notes indexOfObjectIdenticalTo:note];
+    NSArray<NPNote *> *tabs = [self.session notesInTabOrderWithPinning:self.pinsTabs];
+    NSUInteger index = [tabs indexOfObjectIdenticalTo:note];
     if (index == NSNotFound) return;
     if (note == self.visibleNote) [self.window makeFirstResponder:nil];
-    if (note.filePath || note.text.length > 0 || note.formatting.count > 0) {
+    if (note.filePath || note.text.length > 0 || note.formatting.count > 0 || note.pinned) {
         [self.session.closedNotes addObject:note];
         if (self.session.closedNotes.count > 20) [self.session.closedNotes removeObjectAtIndex:0];
     }
-    [self.session.notes removeObjectAtIndex:index];
+    [self.session.notes removeObjectIdenticalTo:note];
     [self.editors[note.identifier] removeFromSuperview];
     [self.editors removeObjectForKey:note.identifier];
     if (self.session.notes.count == 0) [self.session.notes addObject:[[NPNote alloc] init]];
-    NPNote *neighbor = self.session.notes[MIN(index, self.session.notes.count - 1)];
+    NSArray<NPNote *> *remaining = [self.session notesInTabOrderWithPinning:self.pinsTabs];
+    NPNote *neighbor = remaining[MIN(index, remaining.count - 1)];
     if (self.visibleNote) {
         [self selectNote:note == self.visibleNote ? neighbor : self.visibleNote];
     } else {
@@ -1875,6 +1938,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(toggleNotePin:)) {
+        NPNote *note = item.representedObject ?: self.visibleNote;
+        item.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
+        return self.pinsTabs && note.pinnable && [self.session.notes indexOfObjectIdenticalTo:note] != NSNotFound;
+    }
     if (item.action == @selector(focusNoteSearch:)) return self.searchAcrossNotes && self.window != nil;
     if (item.action == @selector(showFind:)) return [self isShowingSettings] || [self activeEditor] != nil;
     if (item.action == @selector(restoreSavedTabs:)) return self.session.savedNotes.count > 0;

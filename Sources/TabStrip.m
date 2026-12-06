@@ -126,6 +126,8 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     __weak NSView *_draggedTab;
     __weak NSView *_liftedTab;
     CGFloat _originalTabZPosition;
+    NSArray<NSView *> *_dragOriginalOrder;
+    NSIndexSet *_dragNoteIndexes;
     NSArray<NSView *> *_dragTabs;
     NSArray<NSValue *> *_dragFrames;
     NSArray<NSNumber *> *_dragOtherSteps;
@@ -269,6 +271,8 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
         for (NSView *tab in _dragTabs) self.tabDragAppearance(tab, NO, NO);
     }
     _draggedTab = nil;
+    _dragOriginalOrder = nil;
+    _dragNoteIndexes = nil;
     _dragTabs = nil;
     _dragFrames = nil;
     _dragOtherSteps = nil;
@@ -299,6 +303,19 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
 - (NSRect)visibleTabRow {
     return [self convertRect:_scroller.contentView.bounds fromView:_scroller.contentView];
+}
+
+- (NSArray<NSView *> *)visiblePinnedTabs {
+    NSMutableArray<NSView *> *pins = [NSMutableArray arrayWithCapacity:self.pinnedTabs.count];
+    for (NSView *tab in self.pinnedTabs) {
+        if (tab.superview == self.tabDocument) [pins addObject:tab];
+    }
+    return pins;
+}
+
+- (BOOL)isReorderableTab:(NSView *)tab {
+    return tab.superview == self.tabDocument && ![self.pinnedTabs containsObject:tab] &&
+        ![_utilityTabs containsObject:tab];
 }
 
 - (CGFloat)leadingEdgeForTabFrame:(NSRect)frame {
@@ -337,6 +354,11 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
     NSPoint documentPoint = [self.tabDocument convertPoint:point fromView:self];
     CGFloat position = [self axisLocationForPoint:documentPoint];
+    NSView *lastPin = self.pinnedTabs.lastObject;
+    if (lastPin.superview == self.tabDocument) {
+        CGFloat endOfPins = self.showsTabsInSidebar ? -NSMinY(lastPin.frame) : NSMaxX(lastPin.frame);
+        if (position < endOfPins) return NSNotFound;
+    }
     if (_draggedTab) {
         CGFloat firstEdge = [self leadingEdgeForTabFrame:_dragFrames.firstObject.rectValue];
         NSUInteger slot = [self dragDestinationForLeadingEdge:position - _dragGrabOffset - firstEdge];
@@ -345,8 +367,9 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
     NSUInteger index = 0;
     for (NSView *tab in self.tabDocument.subviews) {
+        if (![self isReorderableTab:tab]) continue;
         NSPoint middle = NSMakePoint(NSMidX(tab.frame), NSMidY(tab.frame));
-        if ([_utilityTabs containsObject:tab] || position < [self axisLocationForPoint:middle]) break;
+        if (position < [self axisLocationForPoint:middle]) break;
         index++;
     }
     return index;
@@ -428,14 +451,18 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 }
 
 - (void)beginTabDrag:(NSView *)tab atPoint:(NSPoint)point {
-    if (!tab || tab.superview != self.tabDocument || [_utilityTabs containsObject:tab]) return;
+    if (![self isReorderableTab:tab]) return;
     [self cancelTabDrag];
-    _dragTabs = self.tabDocument.subviews;
+    _dragOriginalOrder = self.tabDocument.subviews;
+    _dragNoteIndexes = [_dragOriginalOrder indexesOfObjectsPassingTest:^BOOL(NSView *view, NSUInteger index, BOOL *stop) {
+        return [self isReorderableTab:view];
+    }];
+    _dragTabs = [_dragOriginalOrder objectsAtIndexes:_dragNoteIndexes];
     NSMutableArray<NSValue *> *frames = [NSMutableArray arrayWithCapacity:_dragTabs.count];
     NSMutableArray<NSNumber *> *otherSteps = [NSMutableArray array];
     for (NSView *view in _dragTabs) {
         [frames addObject:[NSValue valueWithRect:view.frame]];
-        if (view == tab || [_utilityTabs containsObject:view]) continue;
+        if (view == tab) continue;
         CGFloat length = self.showsTabsInSidebar ? NSHeight(view.frame) : NSWidth(view.frame);
         [otherSteps addObject:@(length + 2)];
     }
@@ -485,6 +512,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     NSRect frame = _dragFrames[_dragSourceIndex].rectValue;
     NSPoint documentPoint = [self.tabDocument convertPoint:point fromView:self];
     CGFloat edge = [self axisLocationForPoint:documentPoint] - _dragGrabOffset;
+    if (self.pinnedTabs.count) edge = MAX(edge, [self leadingEdgeForTabFrame:_dragFrames.firstObject.rectValue]);
     if (self.showsTabsInSidebar) frame.origin.y = -edge - NSHeight(frame);
     else frame.origin.x = edge;
 
@@ -527,18 +555,24 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     if (!tab) return;
     NSUInteger destination = [self destinationForInsertionIndex:insertionIndex];
     NSArray<NSView *> *original = _dragTabs;
+    NSArray<NSView *> *originalOrder = _dragOriginalOrder;
+    NSIndexSet *noteIndexes = _dragNoteIndexes;
     NSArray<NSValue *> *frames = _dragFrames;
     NSArray<NSView *> *reordered = [self previewOrderForDestination:destination];
     BOOL changesOrder = destination != _dragSourceIndex;
     NSUInteger generation = _dragGeneration;
     [self clearTabDrag];
     BOOL moved = changesOrder && self.reorderTab && self.reorderTab(tab, insertionIndex);
-    if (![self.tabDocument.subviews isEqualToArray:original]) {
+    if (![self.tabDocument.subviews isEqualToArray:originalOrder]) {
         if (generation == _dragGeneration) [self fitTabs];
         return;
     }
     NSArray<NSView *> *order = moved ? reordered : original;
-    if (moved) self.tabDocument.subviews = order;
+    if (moved) {
+        NSMutableArray<NSView *> *updatedOrder = [originalOrder mutableCopy];
+        [updatedOrder replaceObjectsAtIndexes:noteIndexes withObjects:order];
+        self.tabDocument.subviews = updatedOrder;
+    }
     if (generation != _dragGeneration) {
         [self fitTabs];
         return;
@@ -687,6 +721,12 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     return nil;
 }
 
+- (NSView *)windowContentHitAtPoint:(NSPoint)windowPoint {
+    NSView *content = self.window.contentView;
+    NSPoint hitPoint = [content.superview convertPoint:windowPoint fromView:nil];
+    return [content hitTest:hitPoint];
+}
+
 - (void)updatePointerAtWindowPoint:(NSPoint)windowPoint {
     NSPoint point = [self convertPoint:windowPoint fromView:nil];
     NSRect visible = NSIntersectionRect(self.bounds, self.visibleRect);
@@ -694,9 +734,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
         NSPointInRect(point, visible);
     if (inside && self.showsTabsInSidebar) {
         // A search popup or the resize grip can cover the sidebar's visible rectangle.
-        NSView *content = self.window.contentView;
-        NSPoint hitPoint = [content.superview convertPoint:windowPoint fromView:nil];
-        inside = [[content hitTest:hitPoint] isDescendantOf:self];
+        inside = [[self windowContentHitAtPoint:windowPoint] isDescendantOf:self];
     }
     NSButton *action = inside ? [self actionButtonAtPoint:point] : nil;
 
@@ -792,21 +830,32 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 
+- (BOOL)allowsWindowDrag {
+    return self.window.isMovable && !(self.window.styleMask & NSWindowStyleMaskFullScreen) &&
+        !self.animatesPeek && !self.isHiddenOrHasHiddenAncestor;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     _windowDragPress = nil;
     [self updatePointerAtWindowPoint:event.locationInWindow];
-    if (self.showsTabsInSidebar || !self.window.isMovable ||
-        (self.window.styleMask & NSWindowStyleMaskFullScreen)) {
+    if (![self allowsWindowDrag]) {
         [super mouseDown:event];
         return;
     }
 
-    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if (NSPointInRect(point, _scroller.frame) || [self actionButtonAtPoint:point]) return;
+    if (self.showsTabsInSidebar) {
+        // Only the strip and its bare scroll surfaces can act as a window drag handle.
+        NSView *hit = [self windowContentHitAtPoint:event.locationInWindow];
+        if (hit != self && hit != _scroller && hit != _scroller.contentView && hit != self.tabDocument) return;
+    } else {
+        NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+        if (NSPointInRect(point, _scroller.frame) || [self actionButtonAtPoint:point]) return;
+    }
     _windowDragPress = event;
 }
 
 - (void)mouseDragged:(NSEvent *)event {
+    if (_windowDragPress && ![self allowsWindowDrag]) _windowDragPress = nil;
     NSEvent *press = _windowDragPress;
     if (press && hypot(event.locationInWindow.x - press.locationInWindow.x,
                        event.locationInWindow.y - press.locationInWindow.y) >= 3) {
@@ -844,10 +893,17 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     _allTabsButton.hidden = YES;
     // Leave the resize grip clear at the sidebar's trailing edge.
     const CGFloat inset = 12, rowHeight = 28, gap = 2, actionGap = 6, bottomInset = 8;
+    const CGFloat pinHeight = 25, tileGap = 4;
     NSSize size = self.bounds.size;
     CGFloat rowWidth = MAX(0, size.width - 2 * inset);
-    NSArray<NSView *> *tabs = self.tabDocument.subviews;
+    NSArray<NSView *> *pins = [self visiblePinnedTabs];
+    NSMutableArray<NSView *> *tabs = [self.tabDocument.subviews mutableCopy];
+    [tabs removeObjectsInArray:pins];
+    NSUInteger pinColumns = rowWidth >= 140 ? 2 : 1;
+    NSUInteger pinRows = (pins.count + pinColumns - 1) / pinColumns;
+    CGFloat pinnedHeight = pinRows ? pinRows * (pinHeight + tileGap) - tileGap : 0;
     CGFloat rowsHeight = tabs.count ? tabs.count * (rowHeight + gap) - gap : 0;
+    rowsHeight += pinnedHeight + (pins.count && tabs.count ? actionGap : 0);
 
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
     CGFloat actionsTop = MAX(0, size.height - (fullscreen ? 8 : 52));
@@ -862,7 +918,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     }
     _newTabButton.frame = NSMakeRect(newTabX, actionY, actionWidth, actionHeight);
 
-    CGFloat rowsTop = MAX(0, actionY - gap);
+    CGFloat rowsTop = MAX(0, actionY - actionGap);
     CGFloat visibleRows = MIN(rowsHeight, MAX(0, rowsTop - bottomInset));
     _scroller.frame = NSMakeRect(inset, rowsTop - visibleRows, rowWidth, visibleRows);
 
@@ -879,7 +935,16 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
                                                          scrollerStyle:NSScrollerStyleOverlay];
         rowWidth = MAX(0, rowWidth - scrollerWidth);
     }
-    CGFloat y = documentHeight - rowHeight;
+    CGFloat pinWidth = (rowWidth - (pinColumns - 1) * tileGap) / pinColumns;
+    for (NSUInteger i = 0; i < pins.count; i++) {
+        NSUInteger row = i / pinColumns;
+        NSUInteger column = i % pinColumns;
+        CGFloat x = column * (pinWidth + tileGap);
+        CGFloat y = documentHeight - pinHeight - row * (pinHeight + tileGap);
+        pins[i].frame = NSMakeRect(x, y, pinWidth, pinHeight);
+    }
+
+    CGFloat y = documentHeight - rowHeight - pinnedHeight - (pins.count ? actionGap : 0);
     for (NSView *tab in tabs) {
         tab.frame = NSMakeRect(0, y, rowWidth, rowHeight);
         y -= rowHeight + gap;
@@ -910,24 +975,36 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 - (void)fitTopTabs {
     const CGFloat trailing = 12, dragRoom = 40, buttonWidth = 30, gap = 2;
     const CGFloat rowHeight = 28, actionHeight = 27, minimumWidth = 36, preferredWidth = 186;
+    const CGFloat minimumPinWidth = 48, preferredPinWidth = 76;
     CGFloat leading = MAX(0, self.leadingReservedWidth);
     CGFloat width = MAX(0, NSWidth(self.bounds) - self.trailingReservedWidth);
-    NSArray<NSView *> *tabs = self.tabDocument.subviews;
-    NSUInteger count = tabs.count;
+    NSArray<NSView *> *pins = [self visiblePinnedTabs];
+    NSMutableArray<NSView *> *tabs = [self.tabDocument.subviews mutableCopy];
+    [tabs removeObjectsInArray:pins];
+    NSUInteger count = pins.count + tabs.count;
     CGFloat gaps = gap * (count ? count - 1 : 0);
 
     // Keep the window's controls clear and the last part of the row draggable.
     CGFloat searchRoom = self.showsNoteSearch ? buttonWidth + gap : 0;
     CGFloat room = MAX(0, width - leading - gap - buttonWidth - trailing - searchRoom);
     CGFloat available = MAX(0, room - dragRoom);
-    BOOL overflows = count > 0 && minimumWidth * count + gaps > available;
+    CGFloat minimumWidths = minimumWidth * tabs.count + minimumPinWidth * pins.count;
+    BOOL overflows = count > 0 && minimumWidths + gaps > available;
     if (overflows) {
         CGFloat roomWithMenu = MAX(0, room - gap - buttonWidth);
-        available = MAX(MAX(0, roomWithMenu - dragRoom), MIN(minimumWidth, roomWithMenu));
+        CGFloat minimumViewport = pins.count ? minimumPinWidth : minimumWidth;
+        available = MAX(MAX(0, roomWithMenu - dragRoom), MIN(minimumViewport, roomWithMenu));
     }
-    CGFloat tabWidth = count ? MIN(preferredWidth, MAX(minimumWidth, floor((available - gaps) / count))) : 0;
+    CGFloat pinWidth = pins.count
+        ? MIN(preferredPinWidth, MAX(minimumPinWidth, floor((available - gaps) / count))) : 0;
+    CGFloat tabWidth = tabs.count
+        ? MIN(preferredWidth, MAX(minimumWidth, floor((available - gaps - pinWidth * pins.count) / tabs.count))) : 0;
 
     CGFloat x = 0;
+    for (NSView *pin in pins) {
+        pin.frame = NSMakeRect(x, 0, pinWidth, rowHeight);
+        x += pinWidth + gap;
+    }
     for (NSView *tab in tabs) {
         tab.frame = NSMakeRect(x, 0, tabWidth, rowHeight);
         x += tabWidth + gap;

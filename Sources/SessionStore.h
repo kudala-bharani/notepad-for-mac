@@ -10,6 +10,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSDate *fileModificationDate;
 @property (nonatomic) NSStringEncoding fileEncoding;
 @property (nonatomic) BOOL dirty;
+@property (nonatomic) BOOL pinned;
+@property (nonatomic, readonly, getter=isPinnable) BOOL pinnable;
 @property (nonatomic) BOOL needsMarkdownImport;
 @property (nonatomic, copy, nullable) NSDictionary *formatting;
 @property (nonatomic) NSRange selection;
@@ -25,10 +27,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL wrapsLines;
 
 - (NPNote *)noteForNewTab;
+- (NSArray<NPNote *> *)notesInTabOrderWithPinning:(BOOL)pinning;
 - (void)deferOpenNotes;
 - (nullable NPNote *)restoreSavedNotes;
 // The insertion index is a gap in the original order, including the gap after the last note.
 - (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index;
+// When keeping pins in place, the index counts only ordinary tabs.
+- (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index keepingPinnedPositions:(BOOL)keepingPinnedPositions;
 
 + (nullable instancetype)loadFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)writeToURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;

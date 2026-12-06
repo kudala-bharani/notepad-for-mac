@@ -73,6 +73,18 @@ static void Expect(BOOL condition, NSString *message) {
 - (NSPoint)mouseLocationOutsideOfEventStream { return self.testPointer; }
 @end
 
+@interface TabWindowDragTestWindow : TabHoverTestWindow
+@property (nonatomic, strong) NSEvent *windowDragPress;
+@property (nonatomic) BOOL simulatesFullScreen;
+@end
+
+@implementation TabWindowDragTestWindow
+- (void)performWindowDragWithEvent:(NSEvent *)event { self.windowDragPress = event; }
+- (NSWindowStyleMask)styleMask {
+    return [super styleMask] | (self.simulatesFullScreen ? NSWindowStyleMaskFullScreen : 0);
+}
+@end
+
 @interface MotionTestTabStrip : NPTabStrip
 @property (nonatomic) BOOL reducedMotion;
 @property (nonatomic) NSUInteger tabClicks;
@@ -911,6 +923,7 @@ static void TestSettingsDefaults(void) {
            ![defaults boolForKey:NPSpellCheckDefaultsKey] &&
            [[defaults objectForKey:NPReorderChecklistItemsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPKanbanEnabledDefaultsKey] isEqual:@NO],
@@ -1295,14 +1308,74 @@ static void TestSessionRoundTrip(void) {
                                                                     options:NSJSONReadingMutableContainers error:&error];
     legacy[@"version"] = @1;
     legacy[@"wrapsLines"] = @YES;
+    [legacy[@"notes"][0] removeObjectForKey:@"pinned"];
     [legacy removeObjectsForKeys:@[@"savedNotes", @"savedSelectedID"]];
     NSData *legacyData = [NSJSONSerialization dataWithJSONObject:legacy options:0 error:&error];
     Expect([legacyData writeToURL:url options:NSDataWritingAtomic error:&error], @"A version 1 fixture can be written.");
     NPSession *legacySession = [NPSession loadFromURL:url error:&error];
-    Expect([legacySession.notes.firstObject.text isEqual:current.text] && legacySession.wrapsLines &&
+    Expect([legacySession.notes.firstObject.text isEqual:current.text] && !legacySession.notes.firstObject.pinned &&
+           legacySession.wrapsLines &&
            legacySession.savedNotes.count == 0, @"Old sessions keep their open notes and previous wrap choice.");
     [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
     puts("PASS session restore");
+}
+
+static void TestPinnedNotes(void) {
+    NPSession *session = [NPSession new];
+    NPNote *first = [NPNote new];
+    first.text = @"First draft";
+    NPNote *namedPin = [NPNote new];
+    namedPin.text = @"Read later";
+    namedPin.pinned = YES;
+    namedPin.selection = NSMakeRange(2, 3);
+    namedPin.formatting = @{@"blocks": @[@[@0, @10, @(NPBlockHeading1)]]};
+    NPNote *other = [NPNote new];
+    other.text = @"Another draft";
+    NPNote *emptyPin = [NPNote new];
+    emptyPin.dirty = YES;
+    emptyPin.pinned = YES;
+    NPNote *placeholder = [NPNote new];
+    [session.notes addObjectsFromArray:@[first, namedPin, other, emptyPin, placeholder]];
+    session.selectedID = namedPin.identifier;
+
+    Expect(!placeholder.pinnable && emptyPin.pinnable && namedPin.pinnable,
+           @"A blank placeholder cannot be pinned, while edited drafts can.");
+    Expect([[session notesInTabOrderWithPinning:YES] isEqualToArray:@[namedPin, emptyPin, first, other, placeholder]] &&
+           [[session notesInTabOrderWithPinning:NO] isEqualToArray:@[first, namedPin, other, emptyPin, placeholder]],
+           @"Pins lead the visible order while enabled and keep the original order available.");
+    namedPin.pinned = NO;
+    Expect([[session notesInTabOrderWithPinning:YES] isEqualToArray:@[emptyPin, first, namedPin, other, placeholder]],
+           @"Unpinning returns a note to its ordinary position.");
+    namedPin.pinned = YES;
+    Expect([session moveNote:other toInsertionIndex:0 keepingPinnedPositions:YES] &&
+           ![session moveNote:namedPin toInsertionIndex:0 keepingPinnedPositions:YES] &&
+           [session.notes isEqualToArray:@[other, namedPin, first, emptyPin, placeholder]],
+           @"An ordinary drag changes the ordinary order and leaves pin positions in the underlying session.");
+
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *url = [[NSURL fileURLWithPath:directory isDirectory:YES] URLByAppendingPathComponent:@"session.json"];
+    NPNote *closed = [NPNote new];
+    closed.text = @"Closed pin";
+    closed.pinned = YES;
+    [session.closedNotes addObject:closed];
+    Expect([session writeToURL:url error:NULL], @"Pinned notes can be written in a normal session.");
+    NPSession *loaded = [NPSession loadFromURL:url error:NULL];
+    Expect([[loaded.notes valueForKey:@"identifier"] isEqualToArray:[session.notes valueForKey:@"identifier"]] &&
+           [loaded.selectedID isEqualToString:namedPin.identifier] && loaded.notes[1].pinned &&
+           loaded.notes[3].pinned && !loaded.notes.lastObject.pinned && loaded.closedNotes.lastObject.pinned,
+           @"Reopening restores the original note order, selection and both open and closed pins.");
+    [loaded deferOpenNotes];
+    Expect(loaded.savedNotes.count == 4 && loaded.savedNotes.lastObject.pinned && !loaded.savedNotes.lastObject.text.length,
+           @"Deferring drafts preserves an empty edited pin and skips an untouched placeholder.");
+    Expect([loaded writeToURL:url error:NULL], @"Deferred pins can be saved.");
+    NPSession *reopened = [NPSession loadFromURL:url error:NULL];
+    NPNote *restored = [reopened restoreSavedNotes];
+    Expect(restored.pinned && [restored.identifier isEqualToString:namedPin.identifier] &&
+           [restored.text isEqualToString:namedPin.text] && [restored.formatting isEqual:namedPin.formatting] &&
+           NSEqualRanges(restored.selection, namedPin.selection) && reopened.notes.lastObject.pinned,
+           @"Restoring a deferred pinned tab keeps its draft content, formatting and caret.");
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+    puts("PASS pinned note order and restore");
 }
 
 static void TestKanbanRoundTrip(void) {
@@ -2020,6 +2093,15 @@ static void TestTabSidebarSettings(void) {
     [searchNotes sendAction:searchNotes.action to:searchNotes.target];
     Expect(![reopened boolForKey:NPSearchAcrossNotesDefaultsKey] && changes == 5,
            @"Turning off search across notes saves and applies the preference from sidebar mode.");
+    NSButton *pinTabs = SettingsSwitchInView(settings.view, NPPinTabsDefaultsKey);
+    Expect(pinTabs.enabled && pinTabs.state == NSControlStateValueOff,
+           @"Tabs & Drafts offers Pinned tabs in sidebar mode with a default of off.");
+    pinTabs.state = NSControlStateValueOn;
+    [pinTabs sendAction:pinTabs.action to:pinTabs.target];
+    Expect([reopened boolForKey:NPPinTabsDefaultsKey] && changes == 6, @"Turning on Pinned tabs stores the preference.");
+    pinTabs.state = NSControlStateValueOff;
+    [pinTabs sendAction:pinTabs.action to:pinTabs.target];
+    Expect(![reopened boolForKey:NPPinTabsDefaultsKey] && changes == 7, @"Pinned tabs can be turned off again.");
 
     window.contentViewController = nil;
     [window setContentSize:NSMakeSize(1113, 480)];
@@ -2826,6 +2908,104 @@ static void TestTabDragMotion(void) {
     puts("PASS tab drag motion");
 }
 
+static void TestPinnedTabStripLayout(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 760, 345)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
+    MotionTestTabStrip *strip = [[MotionTestTabStrip alloc] initWithNewTabButton:add];
+    strip.reducedMotion = YES;
+    strip.leadingReservedWidth = 96;
+    strip.frame = NSMakeRect(0, 290, 760, 52);
+    [window.contentView addSubview:strip];
+    NSView *document = strip.tabDocument;
+    NSScrollView *scroller = document.enclosingScrollView;
+    NSView *firstPin = AddTestTab(document, @"An important pinned note");
+    NSView *secondPin = AddTestTab(document, @"Second pin");
+    NSView *thirdPin = AddTestTab(document, @"Third pin");
+    NSView *first = AddTestTab(document, @"First ordinary note");
+    NSView *second = AddTestTab(document, @"Second ordinary note");
+    NSView *settings = AddTestTab(document, @"Settings");
+    NSArray<NSView *> *pins = @[firstPin, secondPin, thirdPin];
+    NSArray<NSView *> *original = @[firstPin, secondPin, thirdPin, first, second, settings];
+    strip.pinnedTabs = pins;
+    [strip updateLayoutWithUtilityTabs:@[settings] selectedTab:firstPin];
+
+    NSRect firstPinInStrip = [strip convertRect:firstPin.frame fromView:document];
+    Expect(NSMinX(firstPinInStrip) >= strip.leadingReservedWidth && NSWidth(firstPin.frame) < NSWidth(first.frame) &&
+           NSMaxX(firstPin.frame) < NSMinX(secondPin.frame) && NSMaxX(thirdPin.frame) < NSMinX(first.frame),
+           @"Compact top pins precede the ordinary tabs and leave the window controls clear.");
+    NSMenuItem *pinMenuItem = [strip allTabsMenu].itemArray.firstObject;
+    Expect([pinMenuItem.title isEqualToString:@"An important pinned note"] &&
+           pinMenuItem.state == NSControlStateValueOn,
+           @"A compact pin keeps its full accessible title and selection in the All Tabs menu.");
+
+    __block NSUInteger reorders = 0, insertion = NSNotFound;
+    strip.reorderTab = ^BOOL(NSView *tab, NSUInteger index) {
+        reorders++;
+        insertion = index;
+        return YES;
+    };
+    NSPoint pinCenter = NSMakePoint(NSMidX(firstPinInStrip), NSMidY(firstPinInStrip));
+    NSPoint pickup = [strip convertPoint:NSMakePoint(NSMinX(first.frame) + 8, NSMidY(first.frame)) fromView:document];
+    NSPoint drop = [strip convertPoint:NSMakePoint(NSMaxX(second.frame) - 2, NSMidY(second.frame)) fromView:document];
+    [strip beginTabDrag:firstPin atPoint:pinCenter];
+    [strip finishTabDragAtPoint:drop];
+    [strip beginTabDrag:first atPoint:pickup];
+    [strip updateTabDragAtPoint:pinCenter];
+    Expect(NSMinX(first.frame) > NSMaxX(thirdPin.frame), @"A dragged ordinary tab cannot cover the pins.");
+    [strip finishTabDragAtPoint:pinCenter];
+    Expect(reorders == 0 && [document.subviews isEqualToArray:original],
+           @"Neither dragging a pin nor dropping an ordinary tab onto a pin changes their order.");
+
+    [strip beginTabDrag:first atPoint:pickup];
+    [strip updateTabDragAtPoint:drop];
+    [strip finishTabDragAtPoint:drop];
+    Expect(reorders == 1 && insertion == 2 &&
+           [document.subviews isEqualToArray:@[firstPin, secondPin, thirdPin, second, first, settings]],
+           @"Tab reordering counts only ordinary notes and keeps pinned and utility tabs in place.");
+
+    strip.showsTabsInSidebar = YES;
+    strip.frame = NSMakeRect(0, 0, 232, 345);
+    [strip updateLayoutWithUtilityTabs:@[settings] selectedTab:firstPin];
+    firstPinInStrip = [strip convertRect:firstPin.frame fromView:document];
+    Expect(NSMinY(add.frame) - NSMaxY(firstPinInStrip) >= 6 &&
+           NSMinY(firstPin.frame) == NSMinY(secondPin.frame) && NSMaxX(firstPin.frame) < NSMinX(secondPin.frame) &&
+           NSMinY(firstPin.frame) > NSMaxY(thirdPin.frame) && NSMinY(thirdPin.frame) > NSMaxY(second.frame) &&
+           NSHeight(firstPin.frame) < NSHeight(second.frame),
+           @"The sidebar lays out compact pins below the actions, wrapping before the ordinary note list.");
+
+    pickup = [strip convertPoint:NSMakePoint(NSMidX(second.frame), NSMaxY(second.frame) - 4) fromView:document];
+    drop = [strip convertPoint:NSMakePoint(NSMidX(first.frame), NSMinY(first.frame) + 2) fromView:document];
+    [strip beginTabDrag:second atPoint:pickup];
+    [strip finishTabDragAtPoint:drop];
+    Expect(reorders == 2 && insertion == 2 && [document.subviews isEqualToArray:original],
+           @"The sidebar pin grid does not take part in ordinary vertical reordering.");
+
+    strip.frame = NSMakeRect(0, 0, 128, 345);
+    Expect(NSMinX(firstPin.frame) == NSMinX(secondPin.frame) && NSMinY(firstPin.frame) > NSMaxY(secondPin.frame),
+           @"A narrow sidebar falls back to a single column for pinned notes.");
+
+    for (NSUInteger i = 0; i < 12; i++) AddTestTab(document, @"Additional note");
+    NSView *last = document.subviews.lastObject;
+    [strip updateLayoutWithUtilityTabs:@[settings] selectedTab:last];
+    Expect(scroller.hasVerticalScroller && NSHeight(document.frame) > NSHeight(scroller.documentVisibleRect) &&
+           TabIsVisible(last, scroller), @"A crowded sidebar keeps its selected note reachable with pins enabled.");
+    [strip updateLayoutWithUtilityTabs:@[settings] selectedTab:firstPin];
+    Expect(TabIsVisible(firstPin, scroller), @"Selecting a pin scrolls it into view in a crowded sidebar.");
+
+    strip.showsTabsInSidebar = NO;
+    strip.frame = NSMakeRect(0, 290, 330, 52);
+    [strip updateLayoutWithUtilityTabs:@[settings] selectedTab:thirdPin];
+    Expect(!AllTabsButtonInStrip(strip).hidden && !scroller.hasHorizontalScroller && TabIsVisible(thirdPin, scroller) &&
+           [strip allTabsMenu].numberOfItems == (NSInteger)document.subviews.count,
+           @"The top overflow menu and keyboard selection can reach all tabs even when the pins exceed the viewport.");
+
+    [window close];
+    puts("PASS pinned tab strip layout");
+}
+
 static void SendTabPointerSequence(NSWindow *window, NSPoint start, NSPoint end, NSTimeInterval hold) {
     NSTimeInterval pressed = NSProcessInfo.processInfo.systemUptime;
     NSEventType types[] = { NSEventTypeLeftMouseDown, NSEventTypeLeftMouseDragged, NSEventTypeLeftMouseUp };
@@ -2853,6 +3033,109 @@ static void SendTabPointerSequence(NSWindow *window, NSPoint start, NSPoint end,
             [NSApp sendEvent:event];
         }
     }
+}
+
+static void SendSidebarWindowDrag(NSWindow *window, NSView *view, NSPoint start, NSPoint end) {
+    NSEventType types[] = { NSEventTypeLeftMouseDown, NSEventTypeLeftMouseDragged, NSEventTypeLeftMouseUp };
+    SEL responses[] = { @selector(mouseDown:), @selector(mouseDragged:), @selector(mouseUp:) };
+    for (NSUInteger index = 0; index < 3; index++) {
+        NSEvent *event = [NSEvent mouseEventWithType:types[index] location:index ? end : start modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber context:nil
+            eventNumber:1 clickCount:1 pressure:1];
+        [view tryToPerform:responses[index] with:event];
+    }
+}
+
+static void TestSidebarWindowDragging(void) {
+    TabWindowDragTestWindow *window = [[TabWindowDragTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 280)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
+        backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.movableByWindowBackground = NO;
+    window.titlebarAppearsTransparent = YES;
+    window.testKeyWindow = YES;
+    window.alphaValue = 0;
+    [window orderBack:nil];
+
+    NSButton *add = [NSButton buttonWithTitle:@"+" target:nil action:NULL];
+    NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
+    strip.showsTabsInSidebar = YES;
+    strip.showsNoteSearch = YES;
+    strip.frame = NSMakeRect(0, 0, 232, NSHeight(window.contentView.bounds));
+    [window.contentView addSubview:strip];
+    NSView *document = strip.tabDocument;
+    NSView *first = AddTestTab(document, @"First");
+    NSView *second = AddTestTab(document, @"Second");
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:first];
+
+    NSPoint blank = [strip convertPoint:NSMakePoint(36, 20) toView:nil];
+    NSView *blankHit = [window.contentView hitTest:[window.contentView.superview convertPoint:blank fromView:nil]];
+    Expect(blankHit == strip, @"The fixture has empty space in the sidebar.");
+    window.testPointer = blank;
+    SendSidebarWindowDrag(window, blankHit, blank, NSMakePoint(blank.x + 2, blank.y));
+    Expect(!window.windowDragPress, @"An empty sidebar click stays below the window drag threshold.");
+    SendSidebarWindowDrag(window, blankHit, blank, NSMakePoint(blank.x + 16, blank.y - 6));
+    Expect(window.windowDragPress.type == NSEventTypeLeftMouseDown &&
+           NSEqualPoints(window.windowDragPress.locationInWindow, blank),
+           @"Dragging empty sidebar space hands the original press to the native window drag.");
+
+    window.windowDragPress = nil;
+    NSPoint gap = [document convertPoint:NSMakePoint(NSMidX(first.frame),
+        (NSMinY(first.frame) + NSMaxY(second.frame)) / 2) toView:nil];
+    window.testPointer = gap;
+    NSView *gapHit = [window.contentView hitTest:[window.contentView.superview convertPoint:gap fromView:nil]];
+    Expect(gapHit && gapHit != strip && [gapHit isDescendantOf:strip] &&
+           ![gapHit isDescendantOf:first] && ![gapHit isDescendantOf:second],
+           @"The drag starts on bare scroll-document space between the tabs.");
+    SendSidebarWindowDrag(window, gapHit, gap, NSMakePoint(gap.x + 16, gap.y));
+    Expect(window.windowDragPress && NSEqualPoints(window.windowDragPress.locationInWindow, gap),
+           @"An empty part of the scrolling document also starts a window drag.");
+
+    window.windowDragPress = nil;
+    NSArray<NSView *> *protectedViews = @[first, add, strip.searchButton];
+    for (NSView *view in protectedViews) {
+        NSPoint center = TabCenterInWindow(view);
+        window.testPointer = center;
+        SendSidebarWindowDrag(window, strip, center, NSMakePoint(center.x + 16, center.y));
+    }
+    Expect(!window.windowDragPress, @"Dragging tabs or the sidebar controls does not move the window.");
+
+    NSView *grip = [[NSView alloc] initWithFrame:NSMakeRect(NSMaxX(strip.frame) - 12, 0, 12, NSHeight(strip.frame))];
+    [window.contentView addSubview:grip positioned:NSWindowAbove relativeTo:strip];
+    NSPoint resizePoint = TabCenterInWindow(grip);
+    window.testPointer = resizePoint;
+    SendSidebarWindowDrag(window, strip, resizePoint, NSMakePoint(resizePoint.x + 16, resizePoint.y));
+    Expect(!window.windowDragPress, @"An overlapping resize grip keeps its own hit region.");
+    [grip removeFromSuperview];
+
+    NSScrollView *scroller = document.enclosingScrollView;
+    scroller.scrollerStyle = NSScrollerStyleLegacy;
+    for (NSUInteger index = 0; index < 14; index++) AddTestTab(document, @"Another tab");
+    [strip updateLayoutWithUtilityTabs:@[] selectedTab:first];
+    NSScroller *scrollbar = scroller.verticalScroller;
+    NSPoint scrollPoint = TabCenterInWindow(scrollbar);
+    NSView *scrollHit = [window.contentView hitTest:[window.contentView.superview convertPoint:scrollPoint fromView:nil]];
+    Expect(scrollbar && !scrollbar.isHiddenOrHasHiddenAncestor && [scrollHit isDescendantOf:scrollbar],
+           @"The fixture places a native scrollbar beside the overflowing tabs.");
+    window.testPointer = scrollPoint;
+    SendSidebarWindowDrag(window, strip, scrollPoint, NSMakePoint(scrollPoint.x, scrollPoint.y - 18));
+    Expect(!window.windowDragPress, @"Window dragging leaves the scrollbar's track and thumb alone.");
+
+    window.testPointer = blank;
+    strip.animatesPeek = YES;
+    SendSidebarWindowDrag(window, strip, blank, NSMakePoint(blank.x + 16, blank.y));
+    Expect(!window.windowDragPress, @"Sidebar chrome in motion does not capture a window drag.");
+    strip.animatesPeek = NO;
+
+    window.simulatesFullScreen = YES;
+    SendSidebarWindowDrag(window, strip, blank, NSMakePoint(blank.x + 16, blank.y));
+    Expect(!window.windowDragPress, @"Blank sidebar space does not start a native drag in full screen.");
+    window.simulatesFullScreen = NO;
+    window.movable = NO;
+    SendSidebarWindowDrag(window, strip, blank, NSMakePoint(blank.x + 16, blank.y));
+    Expect(!window.windowDragPress, @"An immovable window is not moved by a sidebar drag.");
+    [window close];
+    puts("PASS sidebar window dragging");
 }
 
 static void TestTopTabWindowDragGuard(void) {
@@ -3008,7 +3291,9 @@ int main(void) {
         TestTabOrderRoundTrip();
         TestTabHover();
         TestTabDragMotion();
+        TestPinnedTabStripLayout();
         TestTopTabWindowDragGuard();
+        TestSidebarWindowDragging();
         TestTabClickAndDrag(NO);
         TestTabClickAndDrag(YES);
         TestOptionalEditorFeatures(editor);
@@ -3027,6 +3312,7 @@ int main(void) {
         TestMarkdownAndSnapshots();
         TestBlankTabReuse();
         TestSessionRoundTrip();
+        TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();
         TestKanbanReordering();

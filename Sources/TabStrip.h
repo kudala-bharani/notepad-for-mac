@@ -6,6 +6,8 @@ BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealR
 @interface NPTabStrip : NSView
 @property (nonatomic, readonly) NSView *tabDocument;
 @property (nonatomic, readonly) NSButton *searchButton;
+// Supply the pinned note views in display order before updating the layout.
+@property (nonatomic, copy) NSArray<NSView *> *pinnedTabs;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL showsNoteSearch;
 @property (nonatomic) BOOL animatesPeek;
@@ -13,6 +15,7 @@ BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealR
 @property (nonatomic) CGFloat leadingReservedWidth;
 @property (nonatomic) CGFloat trailingReservedWidth;
 @property (nonatomic, copy) void (^selectTab)(NSView *tab);
+// Insertion indexes count unpinned note tabs only.
 @property (nonatomic, copy) BOOL (^reorderTab)(NSView *tab, NSUInteger insertionIndex);
 @property (nonatomic, copy) void (^tabDragAppearance)(NSView *tab, BOOL carried, BOOL rowCarrying);
 @property (nonatomic, copy) void (^tabHoverAppearance)(NSView *tab, BOOL hovered);

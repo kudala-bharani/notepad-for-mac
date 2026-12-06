@@ -59,6 +59,7 @@ private struct TabFaceState: Equatable {
     var carried = false
     var rowCarrying = false
 
+    var pinned: Bool { symbol == "pin.fill" }
     var showsClose: Bool { hovering && !rowCarrying && (!compact || selected) }
 }
 
@@ -78,7 +79,20 @@ private struct TabFace: View {
 
     var body: some View {
         Group {
-            if state.compact {
+            if state.pinned {
+                HStack(spacing: 4) {
+                    if state.showsClose {
+                        cross
+                    } else {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(greys.muted)
+                            .frame(width: 15, height: 15)
+                    }
+                    title.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 5)
+            } else if state.compact {
                 if state.showsClose {
                     cross
                 } else if let symbol = state.symbol {
@@ -120,7 +134,7 @@ private struct TabFace: View {
                 pill.fill(greys.wash)
             } else if state.hovering && !state.rowCarrying {
                 pill.fill(greys.hover)
-            } else if state.compact || state.rowCarrying {
+            } else if state.pinned || state.compact || state.rowCarrying {
                 pill.fill(greys.tile)
             }
         }
