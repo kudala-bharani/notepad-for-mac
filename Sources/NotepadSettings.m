@@ -17,6 +17,7 @@ NSString *const NPSortCompletedDefaultsKey = @"NotepadSortCompleted";
 NSString *const NPReorderChecklistItemsDefaultsKey = @"NotepadReorderChecklistItems";
 NSString *const NPRestoreTabsDefaultsKey = @"NotepadRestoreTabs";
 NSString *const NPAlwaysShowTabsDefaultsKey = @"NotepadAlwaysShowTabs";
+NSString *const NPAutoHideTabsDefaultsKey = @"NotepadAutoHideTabs";
 NSString *const NPShowTabsInSidebarDefaultsKey = @"NotepadShowTabsInSidebar";
 NSString *const NPDragToReorderTabsDefaultsKey = @"NotepadDragToReorderTabs";
 NSString *const NPSearchAcrossNotesDefaultsKey = @"NotepadSearchAcrossNotes";
@@ -178,6 +179,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPReorderChecklistItemsDefaultsKey: @NO,
         NPRestoreTabsDefaultsKey: @YES,
         NPAlwaysShowTabsDefaultsKey: @YES,
+        NPAutoHideTabsDefaultsKey: @NO,
         NPShowTabsInSidebarDefaultsKey: @NO,
         NPDragToReorderTabsDefaultsKey: @YES,
         NPSearchAcrossNotesDefaultsKey: @NO,
@@ -1248,6 +1250,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *restore = [self switchWithKey:NPRestoreTabsDefaultsKey];
     restore.toolTip = @"Saved drafts can still be recovered from the File menu.";
     NPSettingsToggle *showTabs = [self switchWithKey:NPAlwaysShowTabsDefaultsKey];
+    NPSettingsToggle *autoHideTabs = [self switchWithKey:NPAutoHideTabsDefaultsKey];
     NPSettingsToggle *reorderTabs = [self switchWithKey:NPDragToReorderTabsDefaultsKey];
     NPSettingsToggle *sidebarTabs = [self switchWithKey:NPShowTabsInSidebarDefaultsKey];
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
@@ -1256,7 +1259,8 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     showTabs.toolTip = @"The tab bar still appears when more than one tab is open.";
     self.topTabSwitches = @[showTabs];
     self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch,
-                             spellCheck, pastedURLs, restore, showTabs, reorderTabs, sidebarTabs, searchNotes, customTheme, kanban];
+                             spellCheck, pastedURLs, restore, showTabs, autoHideTabs, reorderTabs, sidebarTabs,
+                             searchNotes, customTheme, kanban];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
 
@@ -1284,6 +1288,8 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
             SettingsGroup(@"Window & startup", @"rectangle.on.rectangle", @[
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
                 SettingsRow(@"rectangle.topthird.inset.filled", @"Always show the tab bar", @"Keep the top tab bar visible with a single note.", showTabs),
+                SettingsRow(@"rectangle.dashed", @"Automatically hide tabs",
+                            @"Move the pointer to the tab edge, or press ⌥⌘T to keep tabs visible.", autoHideTabs),
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⇧⌘F.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
@@ -1475,7 +1481,8 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     self.sortCompletedSwitch.enabled = [self.defaults boolForKey:NPCheckboxesDefaultsKey];
     self.reorderChecklistsSwitch.enabled = self.sortCompletedSwitch.enabled;
     BOOL showsTopBar = ![self.defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
-    for (NPSettingsToggle *control in self.topTabSwitches) control.enabled = showsTopBar;
+    BOOL keepsTabsVisible = ![self.defaults boolForKey:NPAutoHideTabsDefaultsKey];
+    for (NPSettingsToggle *control in self.topTabSwitches) control.enabled = showsTopBar && keepsTabsVisible;
     BOOL enablesCustomTheme = [self.defaults boolForKey:NPCustomThemeEnabledDefaultsKey];
     self.customThemeBackgroundWell.enabled = enablesCustomTheme;
     self.customThemeTextWell.enabled = enablesCustomTheme;

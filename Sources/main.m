@@ -172,6 +172,11 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSVisualEffectView *editorMatte;
 @property (nonatomic, strong) NPBackgroundFillView *editorTint;
 @property (nonatomic, strong) NPBackgroundFillView *chromeBacking;
+@property (nonatomic, strong) NPBackgroundFillView *tabOverlayBacking;
+@property (nonatomic, strong) NSTrackingArea *tabRevealTrackingArea;
+@property (nonatomic, strong) id tabRevealEventMonitor;
+@property (nonatomic, strong) NSMenuItem *keepTabsVisibleItem;
+@property (nonatomic) BOOL keepsTabsVisible;
 @property (nonatomic, strong) NPTabStrip *tabStrip;
 @property (nonatomic, strong) NSLayoutConstraint *tabStripHeight;
 @property (nonatomic, strong) NSLayoutConstraint *sidebarWidth;
@@ -180,6 +185,9 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NPSearchSidebarGrip *sidebarGrip;
 @property (nonatomic) CGFloat preferredSidebarWidth;
 @property (nonatomic, strong) NSLayoutConstraint *editorTop;
+@property (nonatomic, strong) NSLayoutConstraint *editorBelowTabs;
+@property (nonatomic, strong) NSLayoutConstraint *editorLeading;
+@property (nonatomic, strong) NSLayoutConstraint *editorBesideSidebar;
 @property (nonatomic, strong) NSLayoutConstraint *editorTrailing;
 @property (nonatomic, strong) NSLayoutConstraint *editorBottom;
 @property (nonatomic) CGFloat trafficLightSpacing;
@@ -214,6 +222,7 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic) BOOL reordersChecklistItems;
 @property (nonatomic) BOOL restoresTabs;
 @property (nonatomic) BOOL alwaysShowsTabs;
+@property (nonatomic) BOOL autoHidesTabs;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL searchAcrossNotes;
@@ -235,6 +244,7 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSError *loadError;
 @property (nonatomic) BOOL needsSave;
 - (void)selectNote:(NPNote *)note;
+- (void)updateTabRevealAtPoint:(NSPoint)windowPoint;
 - (void)scheduleSave;
 - (BOOL)openURL:(NSURL *)url;
 - (BOOL)saveSessionShowingError:(BOOL)showError;
@@ -398,6 +408,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [format addItem:MenuItem(@"Toggle Checkbox", @selector(toggleTask:), @"", 0, self)];
 
     NSMenu *view = Submenu(bar, @"View");
+    self.keepTabsVisibleItem = MenuItem(@"Keep Tabs Visible", @selector(toggleTabReveal:), @"t", cmd | option, self);
+    self.keepTabsVisibleItem.hidden = !self.autoHidesTabs;
+    [view addItem:self.keepTabsVisibleItem];
     self.kanbanMenuItem = MenuItem(@"Kanban Board", @selector(showKanban:), @"", 0, self);
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     [view addItem:self.kanbanMenuItem];
@@ -540,6 +553,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.reordersChecklistItems = [defaults boolForKey:NPReorderChecklistItemsDefaultsKey];
     self.restoresTabs = [defaults boolForKey:NPRestoreTabsDefaultsKey];
     self.alwaysShowsTabs = [defaults boolForKey:NPAlwaysShowTabsDefaultsKey];
+    self.autoHidesTabs = [defaults boolForKey:NPAutoHideTabsDefaultsKey];
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
     self.searchAcrossNotes = [defaults boolForKey:NPSearchAcrossNotesDefaultsKey];
@@ -615,6 +629,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.window.opaque = !translucent;
     self.window.backgroundColor = translucent ? NSColor.clearColor : ground;
     [self.chromeBacking setColor:ground opacity:1];
+    [self.tabOverlayBacking setColor:ground opacity:1];
 }
 
 - (void)applyEditorPalette:(NSScrollView *)scroll ink:(NSColor *)ink {
@@ -710,7 +725,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     };
     strip.translatesAutoresizingMaskIntoConstraints = NO;
     self.tabStrip = strip;
-    [root addSubview:strip];
+    self.tabOverlayBacking = [[NPBackgroundFillView alloc] initWithFrame:strip.bounds];
+    self.tabOverlayBacking.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.tabOverlayBacking.accessibilityElement = NO;
+    [strip addSubview:self.tabOverlayBacking positioned:NSWindowBelow relativeTo:nil];
 
     self.editorHost = [[NSView alloc] initWithFrame:NSZeroRect];
     self.editorHost.translatesAutoresizingMaskIntoConstraints = NO;
@@ -734,6 +752,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     [self applyEditorBackdrop];
     [root addSubview:self.editorHost];
+    [root addSubview:strip];
 
     NPSearchSidebarGrip *grip = [[NPSearchSidebarGrip alloc] initWithFrame:NSZeroRect];
     grip.translatesAutoresizingMaskIntoConstraints = NO;
@@ -760,14 +779,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
     self.tabStripHeight = [strip.heightAnchor constraintEqualToConstant:NPChromeHeight];
     self.editorTop = [self.editorHost.topAnchor constraintEqualToAnchor:root.topAnchor];
+    self.editorBelowTabs = [self.editorHost.topAnchor constraintEqualToAnchor:strip.bottomAnchor];
+    self.editorLeading = [self.editorHost.leadingAnchor constraintEqualToAnchor:root.leadingAnchor];
+    self.editorBesideSidebar = [self.editorHost.leadingAnchor constraintEqualToAnchor:strip.trailingAnchor];
     self.editorBottom = [self.editorHost.bottomAnchor constraintEqualToAnchor:root.bottomAnchor];
     self.editorTrailing = [self.editorHost.trailingAnchor constraintEqualToAnchor:root.trailingAnchor];
     self.topTabLayout = @[
         [strip.topAnchor constraintEqualToAnchor:root.topAnchor],
         [strip.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         self.tabStripHeight,
-        [self.editorHost.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
-        [self.editorHost.topAnchor constraintEqualToAnchor:strip.bottomAnchor],
     ];
 
     CGFloat savedWidth = [NSUserDefaults.standardUserDefaults doubleForKey:NPSidebarWidthDefaultsKey];
@@ -790,8 +810,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         self.sidebarGripCenter,
         [strip.bottomAnchor constraintEqualToAnchor:root.bottomAnchor],
         [strip.topAnchor constraintEqualToAnchor:root.topAnchor],
-        [self.editorHost.leadingAnchor constraintEqualToAnchor:strip.trailingAnchor],
-        self.editorTop,
     ];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -872,8 +890,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (void)updateTabLayout {
     BOOL sidebar = self.showsTabsInSidebar;
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    BOOL card = sidebar && !fullscreen;
-    self.sidebarGrip.hidden = !sidebar;
+    BOOL autoHide = self.autoHidesTabs;
+    BOOL card = sidebar && !fullscreen && !autoHide;
+    self.tabOverlayBacking.hidden = !autoHide;
     if (!sidebar && self.tabStrip.showsTabsInSidebar) [self.sidebarGrip cancelResize];
     self.sidebarGrip.cardStyle = card;
     self.sidebarGripCenter.constant = card ? -6 : 2;
@@ -889,19 +908,129 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     BOOL showsTabs = sidebar || self.searchAcrossNotes || self.alwaysShowsTabs || self.settingsTab ||
                      self.kanbanTab || self.session.notes.count > 1;
-    self.tabStrip.hidden = !showsTabs;
-    self.tabStripHeight.constant = fullscreen && !showsTabs ? 0 : NPChromeHeight;
-    self.editorTop.constant = card ? NPCardGap : 0;
+    // Auto-hidden tabs overlay the note. Pointer movement never changes the editor's frame.
+    BOOL pinsEditorToTop = sidebar || autoHide;
+    NSLayoutConstraint *topConstraint = pinsEditorToTop ? self.editorTop : self.editorBelowTabs;
+    if (!topConstraint.active) {
+        (pinsEditorToTop ? self.editorBelowTabs : self.editorTop).active = NO;
+        topConstraint.active = YES;
+    }
+    BOOL pinsEditorToLeadingEdge = !sidebar || autoHide;
+    NSLayoutConstraint *leadingConstraint = pinsEditorToLeadingEdge ? self.editorLeading : self.editorBesideSidebar;
+    if (!leadingConstraint.active) {
+        (pinsEditorToLeadingEdge ? self.editorBesideSidebar : self.editorLeading).active = NO;
+        leadingConstraint.active = YES;
+    }
+    self.tabStripHeight.constant = fullscreen && !autoHide && !showsTabs ? 0 : NPChromeHeight;
+    self.editorTop.constant = autoHide && !fullscreen ? NPChromeHeight : (card ? NPCardGap : 0);
     self.editorTrailing.constant = card ? -NPCardGap : 0;
     self.editorBottom.constant = card ? -NPCardGap : 0;
     self.editorHost.layer.cornerRadius = card ? NPCardRadius : 0;
+    [self configureTabRevealTracking];
+    if (autoHide) {
+        [self.window.contentView layoutSubtreeIfNeeded];
+        [self updateTabRevealAtPoint:self.window.mouseLocationOutsideOfEventStream];
+    } else {
+        [self setTabNavigationVisible:showsTabs];
+    }
     [self updateCardOutline];
     [self applyEditorBackdrop];
     [self scheduleTrafficLightLayout];
 }
 
+- (void)setTabNavigationVisible:(BOOL)visible {
+    self.tabStrip.hidden = !visible;
+    self.sidebarGrip.hidden = !visible || !self.showsTabsInSidebar;
+}
+
+- (BOOL)tabNavigationHasFocus {
+    NSResponder *responder = self.window.firstResponder;
+    return [responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:self.tabStrip];
+}
+
+- (void)configureTabRevealTracking {
+    NSView *root = self.window.contentView;
+    self.keepTabsVisibleItem.hidden = !self.autoHidesTabs;
+    if (!self.autoHidesTabs) {
+        if (!self.tabRevealTrackingArea) return;
+        [root removeTrackingArea:self.tabRevealTrackingArea];
+        self.tabRevealTrackingArea = nil;
+        [NSEvent removeMonitor:self.tabRevealEventMonitor];
+        self.tabRevealEventMonitor = nil;
+        self.keepsTabsVisible = NO;
+        self.keepTabsVisibleItem.state = NSControlStateValueOff;
+        return;
+    }
+    if (self.tabRevealTrackingArea) return;
+
+    self.tabRevealTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingInVisibleRect | NSTrackingActiveInKeyWindow | NSTrackingMouseEnteredAndExited |
+                NSTrackingMouseMoved | NSTrackingEnabledDuringMouseDrag
+        owner:self userInfo:nil];
+    [root addTrackingArea:self.tabRevealTrackingArea];
+    // Recheck when the pointer is released after dragging, or key focus leaves the strip.
+    __weak NPApp *app = self;
+    self.tabRevealEventMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:
+        NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp | NSEventMaskOtherMouseUp | NSEventMaskKeyUp
+        handler:^NSEvent *(NSEvent *event) {
+            NPApp *current = app;
+            if (current && event.window == current.window) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [current updateTabRevealAtPoint:current.window.mouseLocationOutsideOfEventStream];
+                });
+            }
+            return event;
+        }];
+}
+
+- (void)updateTabRevealAtPoint:(NSPoint)windowPoint {
+    if (!self.autoHidesTabs) return;
+    if (!self.window.isKeyWindow) {
+        [self setTabNavigationVisible:NO];
+        return;
+    }
+    if (NSEvent.pressedMouseButtons) return;
+    NSView *root = self.window.contentView;
+    NSPoint point = [root convertPoint:windowPoint fromView:nil];
+    NSRect reveal = self.tabStrip.frame;
+    if (self.showsTabsInSidebar) reveal = NSUnionRect(reveal, self.sidebarGrip.frame);
+    BOOL pointerReveals = NPTabRevealContainsPoint(point, root.bounds, reveal, self.showsTabsInSidebar,
+                                                  !self.tabStrip.hidden);
+    [self setTabNavigationVisible:self.keepsTabsVisible || [self tabNavigationHasFocus] || pointerReveals];
+}
+
+- (void)mouseEntered:(NSEvent *)event { [self updateTabRevealAtPoint:event.locationInWindow]; }
+- (void)mouseMoved:(NSEvent *)event { [self updateTabRevealAtPoint:event.locationInWindow]; }
+- (void)mouseExited:(NSEvent *)event {
+    if (self.autoHidesTabs && !NSEvent.pressedMouseButtons) {
+        [self setTabNavigationVisible:self.keepsTabsVisible || [self tabNavigationHasFocus]];
+    }
+}
+
+- (void)toggleTabReveal:(id)sender {
+    if (!self.autoHidesTabs) return;
+    self.keepsTabsVisible = !self.keepsTabsVisible;
+    self.keepTabsVisibleItem.state = self.keepsTabsVisible ? NSControlStateValueOn : NSControlStateValueOff;
+    if (self.keepsTabsVisible) {
+        [self setTabNavigationVisible:YES];
+        NSButton *button = [self selectedTab].selectButton;
+        if (button) [self.window makeFirstResponder:button];
+    } else {
+        if ([self tabNavigationHasFocus]) {
+            NSView *editor = self.visibleNote ? self.editors[self.visibleNote.identifier].documentView : nil;
+            [self.window makeFirstResponder:editor];
+        }
+        [self updateTabRevealAtPoint:self.window.mouseLocationOutsideOfEventStream];
+    }
+}
+
 - (void)windowDidBecomeKey:(NSNotification *)notification {
+    [self updateTabRevealAtPoint:self.window.mouseLocationOutsideOfEventStream];
     [self scheduleTrafficLightLayout];
+}
+
+- (void)windowDidResignKey:(NSNotification *)notification {
+    if (self.autoHidesTabs) [self setTabNavigationVisible:NO];
 }
 
 - (CGFloat)layoutSidebarAtWidth:(CGFloat)requested {
@@ -1474,7 +1603,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.displayedNoteSearchQuery = nil;
     self.noteSearchPreviousResponder = nil;
     if (restoreFocus) {
-        if ([previous isKindOfClass:NSView.class] && [(NSView *)previous window] != self.window) previous = nil;
+        if ([previous isKindOfClass:NSView.class]) {
+            NSView *view = (NSView *)previous;
+            if (view.window != self.window || view.hiddenOrHasHiddenAncestor) previous = nil;
+        }
         [self.window makeFirstResponder:previous ?: [self activeEditor]];
     }
 }
