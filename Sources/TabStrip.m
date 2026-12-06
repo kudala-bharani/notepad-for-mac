@@ -690,7 +690,8 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 - (void)updatePointerAtWindowPoint:(NSPoint)windowPoint {
     NSPoint point = [self convertPoint:windowPoint fromView:nil];
     NSRect visible = NSIntersectionRect(self.bounds, self.visibleRect);
-    BOOL inside = self.window && !self.isHiddenOrHasHiddenAncestor && NSPointInRect(point, visible);
+    BOOL inside = self.window && !self.animatesPeek && !self.isHiddenOrHasHiddenAncestor &&
+        NSPointInRect(point, visible);
     if (inside && self.showsTabsInSidebar) {
         // A search popup or the resize grip can cover the sidebar's visible rectangle.
         NSView *content = self.window.contentView;
@@ -735,9 +736,20 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     if (hovered && self.showsTabsInSidebar) [NSCursor.arrowCursor set];
 }
 
+- (NSView *)hitTest:(NSPoint)point {
+    return self.animatesPeek ? nil : [super hitTest:point];
+}
+
+- (void)setAnimatesPeek:(BOOL)animatesPeek {
+    if (_animatesPeek == animatesPeek) return;
+    _animatesPeek = animatesPeek;
+    [self.window invalidateCursorRectsForView:self];
+    [self refreshPointerAppearance];
+}
+
 - (void)resetCursorRects {
     [super resetCursorRects];
-    if (!self.showsTabsInSidebar) return;
+    if (!self.showsTabsInSidebar || self.animatesPeek) return;
     NSRect rows = NSIntersectionRect(self.visibleRect, [self visibleTabRow]);
     if (!NSIsEmptyRect(rows)) [self addCursorRect:rows cursor:NSCursor.arrowCursor];
 }

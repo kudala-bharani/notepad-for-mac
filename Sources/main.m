@@ -12,7 +12,10 @@
 #import "SessionStore.h"
 #import "TabStrip.h"
 #import "NotepadChrome-Swift.h"
+#import <QuartzCore/CAAnimation.h>
 #import <QuartzCore/CALayer.h>
+#import <QuartzCore/CAMediaTimingFunction.h>
+#import <QuartzCore/CATransaction.h>
 
 @interface NPBackgroundFillView : NSView
 @property (nonatomic, weak) NSView *avoidingView;
@@ -82,6 +85,7 @@ static NSDate *FileModificationDate(NSURL *url) {
 }
 
 static const CGFloat NPChromeHeight = 52;
+static NSString *const NPTabPeekAnimationKey = @"NotepadTabPeek";
 static const CGFloat NPSidebarWidth = 232;
 static const CGFloat NPSidebarMinWidth = 176;
 static const CGFloat NPSidebarMaxWidth = 440;
@@ -185,6 +189,8 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSTrackingArea *tabRevealTrackingArea;
 @property (nonatomic, strong) NSTimer *tabRevealTimer;
 @property (nonatomic) BOOL tabRevealTargetVisible;
+@property (nonatomic) BOOL tabNavigationTargetVisible;
+@property (nonatomic) NSUInteger tabPeekAnimationGeneration;
 @property (nonatomic, strong) id tabRevealEventMonitor;
 @property (nonatomic, strong) NSMenuItem *keepTabsVisibleItem;
 @property (nonatomic) BOOL keepsTabsVisible;
@@ -735,6 +741,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [(NPTab *)tab setHovered:hovered];
     };
     strip.translatesAutoresizingMaskIntoConstraints = NO;
+    strip.wantsLayer = YES;
     self.tabStrip = strip;
     self.tabOverlayBacking = [[NPBackgroundFillView alloc] initWithFrame:strip.bounds];
     self.tabOverlayBacking.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -779,6 +786,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
     NPSearchSidebarGrip *grip = [[NPSearchSidebarGrip alloc] initWithFrame:NSZeroRect];
     grip.translatesAutoresizingMaskIntoConstraints = NO;
+    grip.wantsLayer = YES;
     grip.hidden = YES;
     grip.onResize = ^(CGFloat width, BOOL commit) {
         [app resizeSidebarToWidth:width commit:commit];
@@ -862,10 +870,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)editorFrameChanged:(NSNotification *)notification {
     self.chromeBacking.needsDisplay = YES;
+    if (self.tabStrip.animatesPeek) [self setTabNavigationVisible:self.tabNavigationTargetVisible];
 }
 
 - (void)trafficLightFrameChanged:(NSNotification *)notification {
-    [self scheduleTrafficLightLayout];
+    // AppKit relays out the native title bar during each resize step. Restore
+    // the controls before that step is drawn, even in the mouse-tracking loop.
+    if (self.window.inLiveResize) [self positionTrafficLights];
+    else [self scheduleTrafficLightLayout];
 }
 
 - (void)scheduleTrafficLightLayout {
@@ -878,6 +890,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)positionTrafficLights {
+    if (self.placingTrafficLights) return;
     [self updateFoldedWindowControls];
     if (self.window.styleMask & NSWindowStyleMaskFullScreen) return;
     NSButton *close = [self.window standardWindowButton:NSWindowCloseButton];
@@ -888,6 +901,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (!close || !minimize || !zoom || !container) return;
 
     self.placingTrafficLights = YES;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
     NSRect band = container.frame;
     band.size.height = NPChromeHeight;
     band.origin.y = NSMaxY(container.superview.bounds) - NPChromeHeight;
@@ -899,6 +914,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSPoint origin = NSMakePoint(x, y);
         if (!NSEqualPoints(button.frame.origin, origin)) [button setFrameOrigin:origin];
     }
+    [CATransaction commit];
     self.placingTrafficLights = NO;
 }
 
@@ -912,6 +928,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)updateTabLayout {
+    if (self.tabStrip.animatesPeek) [self setTabNavigationVisible:self.tabNavigationTargetVisible];
     BOOL sidebar = self.showsTabsInSidebar;
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
     if (self.tabStrip.showsTabsInSidebar != sidebar) {
@@ -980,7 +997,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)updateFoldedWindowControls {
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    BOOL hideControls = self.autoHidesTabs && self.tabStrip.hidden && !fullscreen;
+    BOOL foldedOrMoving = self.tabStrip.hidden || self.tabStrip.animatesPeek;
+    BOOL hideControls = self.autoHidesTabs && foldedOrMoving && !fullscreen;
     NSView *bar = hideControls ? [self.window standardWindowButton:NSWindowCloseButton].superview : nil;
     if (self.hiddenTrafficLightBar != bar) {
         self.hiddenTrafficLightBar.hidden = NO;
@@ -993,8 +1011,65 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)setTabNavigationVisible:(BOOL)visible {
+    self.tabNavigationTargetVisible = visible;
+    self.tabPeekAnimationGeneration++;
     self.tabStrip.hidden = !visible;
     self.sidebarGrip.hidden = !visible || !self.showsTabsInSidebar;
+    for (NSView *view in @[self.tabStrip, self.sidebarGrip]) {
+        [view.layer removeAnimationForKey:NPTabPeekAnimationKey];
+    }
+    self.tabStrip.animatesPeek = NO;
+    self.sidebarGrip.animatesPeek = NO;
+    [self updateFoldedWindowControls];
+}
+
+- (void)animateTabPeek:(BOOL)visible {
+    if (!self.window.isVisible || self.window.inLiveResize ||
+        NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+        [self setTabNavigationVisible:visible];
+        return;
+    }
+
+    [self.window.contentView layoutSubtreeIfNeeded];
+    BOOL sidebar = self.showsTabsInSidebar;
+    NSRect stripFrame = self.tabStrip.frame;
+    CGFloat offset = sidebar ? NSMinX(stripFrame) - NSMaxX(self.sidebarGrip.frame) : NSHeight(stripFrame);
+    // The strip and grip move together while their AppKit layout stays in place.
+    NSString *keyPath = sidebar ? @"transform.translation.x" : @"transform.translation.y";
+    NSArray<NSView *> *views = sidebar ? @[self.tabStrip, self.sidebarGrip] : @[self.tabStrip];
+    self.tabNavigationTargetVisible = visible;
+    NSUInteger generation = ++self.tabPeekAnimationGeneration;
+    self.tabStrip.animatesPeek = YES;
+    self.sidebarGrip.animatesPeek = sidebar;
+
+    __weak NPApp *app = self;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [CATransaction setCompletionBlock:^{
+        NPApp *current = app;
+        if (current && current.tabPeekAnimationGeneration == generation) {
+            [current setTabNavigationVisible:visible];
+        }
+    }];
+    for (NSView *view in views) {
+        CALayer *layer = view.layer;
+        CALayer *presentation = layer.presentationLayer;
+        CATransform3D transform = presentation ? presentation.transform : layer.transform;
+        CGFloat start = view.hidden ? offset : (sidebar ? transform.m41 : transform.m42);
+        view.hidden = NO;
+
+        CABasicAnimation *slide = [CABasicAnimation animationWithKeyPath:keyPath];
+        slide.fromValue = @(start);
+        slide.toValue = @(visible ? 0 : offset);
+        slide.duration = visible ? 0.19 : 0.16;
+        slide.timingFunction = [CAMediaTimingFunction functionWithName:
+            visible ? kCAMediaTimingFunctionEaseOut : kCAMediaTimingFunctionEaseInEaseOut];
+        // Hold the moving layer at the edge until the completion hides its AppKit view.
+        slide.fillMode = kCAFillModeForwards;
+        slide.removedOnCompletion = NO;
+        [layer addAnimation:slide forKey:NPTabPeekAnimationKey];
+    }
+    [CATransaction commit];
     [self updateFoldedWindowControls];
 }
 
@@ -1045,7 +1120,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)scheduleTabPeek:(BOOL)visible {
-    if (self.tabStrip.hidden == !visible) {
+    if (self.tabNavigationTargetVisible == visible) {
         [self cancelTabRevealTimer];
         return;
     }
@@ -1060,7 +1135,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
             current.tabRevealTimer = nil;
             if (current.autoHidesTabs && !current.keepsTabsVisible && current.window.isKeyWindow &&
                 !NSEvent.pressedMouseButtons && (visible || ![current tabNavigationHasFocus])) {
-                [current setTabNavigationVisible:visible];
+                [current animateTabPeek:visible];
             }
         }];
 }
@@ -1093,9 +1168,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL sidebar = self.showsTabsInSidebar;
     if (sidebar) reveal = NSUnionRect(reveal, self.sidebarGrip.frame);
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    BOOL atScreenEdge = sidebar && self.tabStrip.hidden && [self sidebarMeetsScreenEdgeAtWindowPoint:windowPoint];
+    BOOL atScreenEdge = sidebar && !self.tabNavigationTargetVisible && [self sidebarMeetsScreenEdgeAtWindowPoint:windowPoint];
     BOOL pointerReveals = NPTabRevealContainsPoint(point, root.bounds, reveal, sidebar,
-                                                  !self.tabStrip.hidden, fullscreen, atScreenEdge);
+                                                  self.tabNavigationTargetVisible, fullscreen, atScreenEdge);
     [self scheduleTabPeek:pointerReveals || [self tabNavigationHasFocus]];
 }
 
@@ -1155,7 +1230,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)windowDidResize:(NSNotification *)notification {
     if (self.showsTabsInSidebar) [self layoutSidebarAtWidth:self.preferredSidebarWidth];
-    [self scheduleTrafficLightLayout];
+    [self positionTrafficLights];
+}
+
+- (void)windowDidEndLiveResize:(NSNotification *)notification {
+    [self positionTrafficLights];
 }
 
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
