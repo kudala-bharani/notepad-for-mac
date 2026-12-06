@@ -85,6 +85,8 @@ static NSDate *FileModificationDate(NSURL *url) {
 }
 
 static const CGFloat NPChromeHeight = 52;
+static const CGFloat NPUpdateButtonWidth = 44;
+static const CGFloat NPUpdateButtonHeight = 28;
 static NSString *const NPTabPeekAnimationKey = @"NotepadTabPeek";
 static const CGFloat NPSidebarWidth = 232;
 static const CGFloat NPSidebarMinWidth = 176;
@@ -222,7 +224,8 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSMenuItem *kanbanMenuItem;
 @property (nonatomic) BOOL kanbanEnabled;
 @property (nonatomic, strong) SPUStandardUpdaterController *updaterController;
-@property (nonatomic, strong) NSTitlebarAccessoryViewController *updateAccessory;
+@property (nonatomic, strong) NSButton *updateButton;
+@property (nonatomic, strong) NSTitlebarAccessoryViewController *fullscreenUpdateAccessory;
 @property (nonatomic, strong) NSMenuItem *formatMenuItem;
 @property (nonatomic, strong) NSMenuItem *formatDivider;
 @property (nonatomic, strong) NSMenuItem *taskDivider;
@@ -943,7 +946,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     self.tabStrip.showsNoteSearch = self.searchAcrossNotes;
     self.tabStrip.leadingReservedWidth = fullscreen ? 12 : 100;
-    self.tabStrip.trailingReservedWidth = self.updateAccessory ? 48 : 0;
+    self.tabStrip.trailingReservedWidth = self.updateButton ? 48 : 0;
 
     BOOL showsTabs = sidebar || self.searchAcrossNotes || self.alwaysShowsTabs || self.settingsTab ||
                      self.kanbanTab || self.session.notes.count > 1;
@@ -1005,7 +1008,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         self.hiddenTrafficLightBar = bar;
     }
     bar.hidden = YES;
-    self.updateAccessory.hidden = hideControls;
+    self.updateButton.hidden = hideControls;
     self.windowDragBand.hidden = !self.autoHidesTabs || fullscreen ||
                                  (!self.showsTabsInSidebar && !self.tabStrip.hidden);
 }
@@ -1241,14 +1244,16 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self cancelTabRevealTimer];
     self.hiddenTrafficLightBar.hidden = NO;
     self.hiddenTrafficLightBar = nil;
-    self.updateAccessory.hidden = NO;
+    self.updateButton.hidden = NO;
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
+    [self placeUpdateButtonInFullscreenTitlebar];
     [self updateTabLayout];
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
+    [self placeUpdateButtonInWindowChrome];
     [self updateTabLayout];
 }
 
@@ -1297,31 +1302,64 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     return NO;
 }
 
+- (void)placeUpdateButtonInWindowChrome {
+    NSButton *button = self.updateButton;
+    if (!button) return;
+    [self.fullscreenUpdateAccessory removeFromParentViewController];
+    self.fullscreenUpdateAccessory = nil;
+    [button removeFromSuperview];
+    NSView *root = self.window.contentView;
+    button.frame = NSMakeRect(NSMaxX(root.bounds) - NPUpdateButtonWidth,
+                              NSMaxY(root.bounds) - (NPChromeHeight + NPUpdateButtonHeight) / 2,
+                              NPUpdateButtonWidth, NPUpdateButtonHeight);
+    button.autoresizingMask = NSViewMinXMargin | NSViewMinYMargin;
+    [root addSubview:button];
+}
+
+- (void)placeUpdateButtonInFullscreenTitlebar {
+    NSButton *button = self.updateButton;
+    if (!button || self.fullscreenUpdateAccessory) return;
+    // In full screen the system title bar can reveal the update independently of the tabs.
+    [button removeFromSuperview];
+    button.autoresizingMask = NSViewNotSizable;
+    button.frame = NSMakeRect(0, 0, NPUpdateButtonWidth, NPUpdateButtonHeight);
+    NSTitlebarAccessoryViewController *accessory = [[NSTitlebarAccessoryViewController alloc] init];
+    accessory.layoutAttribute = NSLayoutAttributeRight;
+    accessory.view = button;
+    [self.window addTitlebarAccessoryViewController:accessory];
+    self.fullscreenUpdateAccessory = accessory;
+}
+
 - (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handleShowingUpdate
                                        forUpdate:(SUAppcastItem *)update
                                            state:(SPUUserUpdateState *)state {
     if (handleShowingUpdate) return;
 
     NSString *label = [NSString stringWithFormat:@"Show Notepad %@ update", update.displayVersionString];
-    NSButton *button = IconButton(@"arrow.down.circle.fill", label, self.updaterController, @selector(checkForUpdates:));
-    NSImageSymbolConfiguration *symbol = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightSemibold];
-    button.image = [button.image imageWithSymbolConfiguration:symbol];
-    button.image.template = YES;
-    button.contentTintColor = NSColor.systemBlueColor;
-    button.accessibilityIdentifier = @"NotepadUpdateButton";
-    button.frame = NSMakeRect(0, 0, 44, 28);
-
-    NSTitlebarAccessoryViewController *accessory = [[NSTitlebarAccessoryViewController alloc] init];
-    accessory.layoutAttribute = NSLayoutAttributeRight;
-    accessory.view = button;
-    [self.window addTitlebarAccessoryViewController:accessory];
-    self.updateAccessory = accessory;
+    if (!self.updateButton) {
+        NSButton *button = IconButton(@"arrow.down.circle.fill", label, self.updaterController, @selector(checkForUpdates:));
+        NSImageSymbolConfiguration *symbol = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightSemibold];
+        button.image = [button.image imageWithSymbolConfiguration:symbol];
+        button.image.template = YES;
+        button.contentTintColor = NSColor.systemBlueColor;
+        button.accessibilityIdentifier = @"NotepadUpdateButton";
+        self.updateButton = button;
+        if (self.window.styleMask & NSWindowStyleMaskFullScreen) {
+            [self placeUpdateButtonInFullscreenTitlebar];
+        } else {
+            [self placeUpdateButtonInWindowChrome];
+        }
+    }
+    self.updateButton.toolTip = label;
+    self.updateButton.accessibilityLabel = label;
     [self updateTabLayout];
 }
 
 - (void)standardUserDriverWillFinishUpdateSession {
-    [self.updateAccessory removeFromParentViewController];
-    self.updateAccessory = nil;
+    [self.fullscreenUpdateAccessory removeFromParentViewController];
+    self.fullscreenUpdateAccessory = nil;
+    [self.updateButton removeFromSuperview];
+    self.updateButton = nil;
     [self updateTabLayout];
 }
 
