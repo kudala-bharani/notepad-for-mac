@@ -3,29 +3,32 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.7.9</title>
-            <pubDate>Sun, 06 Dec 2026 16:59:30 -0500</pubDate>
-            <sparkle:version>18</sparkle:version>
-            <sparkle:shortVersionString>1.7.9</sparkle:shortVersionString>
+            <title>1.8.0</title>
+            <pubDate>Sun, 06 Dec 2026 17:26:16 -0500</pubDate>
+            <sparkle:version>19</sparkle:version>
+            <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.7.9
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.0
 
-This update smooths out hidden tabs, keeps the window controls steady during resizing, and refines note search.
+Keep important notes close with optional pinned tabs. The sidebar has more room around its controls, and long notes have a thinner scrollbar.
+
+### Added
+
+- **Pinned tabs.** Turn this on in **Settings → Tabs & Drafts**, then right-click a note tab and choose **Pin Tab**. Pinned notes appear in compact tiles under the sidebar controls or at the left of the top tab bar.
 
 ### Changed
 
-- **Automatically hide tabs.** The sidebar and top tab bar slide in when you move to the window edge. Press ⌥⌘T to pin the tabs and give your notes their own space alongside the tabs.
-- **Sidebar controls.** Search and New Tab share the space at the top of the sidebar when search is enabled.
-- **Search across notes.** The search field opens without a blue outline. Matching words and keyboard navigation are still available.
+- **Sidebar spacing.** There is more room below Search and New Tab.
+- **Note scrollbar.** The vertical scrollbar in the editor is thinner.
 
 ### Fixed
 
-- **Window controls.** The close, minimize, and full-screen buttons stay steady when you resize the window.
-- **Sidebar tabs.** The pointer switches to an arrow over tabs.
+- **Sidebar window dragging.** Drag an empty part of the sidebar to move the window.
+- **Update button alignment.** In a regular window, the update button lines up with Search and the window controls.
 
 The notarized universal disk image supports Apple silicon and Intel Macs running macOS 13 Ventura or later.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.9-preview/Notepad-1.7.9.dmg" length="3389238" type="application/octet-stream" sparkle:edSignature="09XMrGhM2qg9qqDO4T5896QezrhhRtfhlAja6a08YiS51Tkvc71UR87yWMuch9hCzI0j/7rzohgMVCqPmhIBDg=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.0-preview/Notepad-1.8.0.dmg" length="3346302" type="application/octet-stream" sparkle:edSignature="+oir2L918Mn+308pX2oZXXULJ0YgUSD50g5q+2A1g0ixRgFwwNvm7ZNZSTCqxUDFfiUsztQjxn2+lGDJUyiqBg=="/>
         </item>
     </channel>
 </rss>
