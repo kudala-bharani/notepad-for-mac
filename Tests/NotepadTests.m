@@ -1218,6 +1218,42 @@ static void TestEditorFontChoice(NPLiveEditor *editor) {
     puts("PASS editor font choices");
 }
 
+static void TestBlankTabReuse(void) {
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *url = [[NSURL fileURLWithPath:directory isDirectory:YES] URLByAppendingPathComponent:@"session.json"];
+    NPSession *session = [NPSession new];
+    NPNote *firstBlank = [NPNote new];
+    NPNote *selectedBlank = [NPNote new];
+    NPNote *emptyFile = [NPNote new];
+    emptyFile.filePath = @"/tmp/empty.txt";
+    NPNote *edited = [NPNote new];
+    edited.dirty = YES;
+    NPNote *draft = [NPNote new];
+    draft.text = @"Keep this draft";
+    [session.notes addObjectsFromArray:@[firstBlank, emptyFile, selectedBlank, edited, draft]];
+    session.selectedID = selectedBlank.identifier;
+
+    NSError *error = nil;
+    Expect([session writeToURL:url error:&error], @"An older session with two spare tabs can be written.");
+    NPSession *loaded = [NPSession loadFromURL:url error:&error];
+    Expect(loaded != nil && loaded.notes.count == 4, @"Restoring a session coalesces untouched blank tabs.");
+    NSArray *expected = @[emptyFile.identifier, selectedBlank.identifier, edited.identifier, draft.identifier];
+    Expect([[loaded.notes valueForKey:@"identifier"] isEqualToArray:expected] &&
+           [loaded.selectedID isEqualToString:selectedBlank.identifier],
+           @"Restore retains the selected spare tab, saved files, and edited notes in their original order.");
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+    NPNote *spare = [loaded noteForNewTab];
+    Expect([spare.identifier isEqualToString:selectedBlank.identifier] &&
+           [loaded noteForNewTab] == spare && loaded.notes.count == 4,
+           @"Repeated New Tab requests reuse the same blank note.");
+    spare.text = @"Started writing";
+    spare.dirty = YES;
+    NPNote *next = [loaded noteForNewTab];
+    Expect(next != spare && next.text.length == 0 && [loaded noteForNewTab] == next && loaded.notes.count == 5,
+           @"After writing, a new spare tab is created without reusing an empty saved file or edited note.");
+    puts("PASS blank tab reuse");
+}
+
 static void TestSessionRoundTrip(void) {
     NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSURL *url = [[NSURL fileURLWithPath:directory isDirectory:YES] URLByAppendingPathComponent:@"session.json"];
@@ -2843,6 +2879,7 @@ int main(void) {
         TestCheckboxCursors(editor);
         TestScrolledCheckboxCursor();
         TestMarkdownAndSnapshots();
+        TestBlankTabReuse();
         TestSessionRoundTrip();
         TestKanbanRoundTrip();
         TestKanbanReordering();

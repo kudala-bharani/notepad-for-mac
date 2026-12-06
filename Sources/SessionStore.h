@@ -24,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *selectedID;
 @property (nonatomic) BOOL wrapsLines;
 
+- (NPNote *)noteForNewTab;
 - (void)deferOpenNotes;
 - (nullable NPNote *)restoreSavedNotes;
 // The insertion index is a gap in the original order, including the gap after the last note.

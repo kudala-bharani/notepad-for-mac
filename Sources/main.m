@@ -1250,9 +1250,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)newTab:(id)sender {
-    NPNote *note = [[NPNote alloc] init];
-    [self.session.notes addObject:note];
-    [self selectNote:note];
+    [self selectNote:[self.session noteForNewTab]];
     [self saveSessionShowingError:NO];
 }
 
