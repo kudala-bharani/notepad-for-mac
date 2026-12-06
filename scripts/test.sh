@@ -28,6 +28,7 @@ swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swi
     "${repository_directory}/Sources/TaskListEditing.m" \
     "${repository_directory}/Sources/SessionStore.m" \
     "${repository_directory}/Sources/KanbanBoard.m" \
+    "${repository_directory}/Sources/KanbanView.m" \
     "${repository_directory}/Sources/NoteSearch.m" \
     "${repository_directory}/Sources/NoteSearchResults.m" \
     "${repository_directory}/Sources/NoteSearchPopup.m" \
