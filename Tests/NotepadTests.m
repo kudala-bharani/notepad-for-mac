@@ -1816,6 +1816,49 @@ static void TestChecklistDragSetting(void) {
     [defaults removePersistentDomainForName:suite];
 }
 
+static void TestTabAutoHide(void) {
+    NSRect window = NSMakeRect(0, 0, 700, 500);
+    NSRect top = NSMakeRect(0, 448, 700, 52);
+    NSRect sidebar = NSMakeRect(0, 0, 240, 500);
+    Expect(NPTabRevealContainsPoint(NSMakePoint(440, 495), window, top, NO, NO) &&
+           !NPTabRevealContainsPoint(NSMakePoint(440, 460), window, top, NO, NO) &&
+           NPTabRevealContainsPoint(NSMakePoint(440, 460), window, top, NO, YES),
+           @"Moving to the top edge reveals top tabs, which stay open across the bar.");
+    Expect(NPTabRevealContainsPoint(NSMakePoint(5, 300), window, sidebar, YES, NO) &&
+           !NPTabRevealContainsPoint(NSMakePoint(200, 300), window, sidebar, YES, NO) &&
+           NPTabRevealContainsPoint(NSMakePoint(235, 300), window, sidebar, YES, YES),
+           @"The sidebar opens at its edge and stays open across the resize grip.");
+    Expect(!NPTabRevealContainsPoint(NSMakePoint(300, 200), window, sidebar, YES, YES) &&
+           !NPTabRevealContainsPoint(NSMakePoint(-1, 300), window, sidebar, YES, YES) &&
+           !NPTabRevealContainsPoint(NSMakePoint(440, 501), window, top, NO, NO),
+           @"The editor and positions outside the window do not reveal tabs.");
+
+    NSString *suite = [@"org.example.notepad.auto-hide-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NPRegisterSettingsDefaults(defaults);
+    __block NSUInteger changes = 0;
+    NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
+        settingsChanged:^{ changes++; } wordWrapChanged:^(BOOL wrap) {}];
+    [settings refreshWithWordWrap:NO];
+    NSInteger tabsCategory = [settings.categoryPicker indexOfItemWithTitle:@"Tabs & Drafts"];
+    [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:tabsCategory] byExtendingSelection:NO];
+    NSButton *autoHide = SettingsSwitchInView(settings.view, NPAutoHideTabsDefaultsKey);
+    NSButton *alwaysShow = SettingsSwitchInView(settings.view, NPAlwaysShowTabsDefaultsKey);
+    Expect(autoHide && autoHide.state == NSControlStateValueOff && alwaysShow.enabled,
+           @"Auto-hide is available in Settings and defaults to off.");
+    autoHide.state = NSControlStateValueOn;
+    [autoHide sendAction:autoHide.action to:autoHide.target];
+    Expect([defaults boolForKey:NPAutoHideTabsDefaultsKey] && !alwaysShow.enabled &&
+           [defaults boolForKey:NPAlwaysShowTabsDefaultsKey] && changes == 1,
+           @"Auto-hide is saved and temporarily disables the existing always-show control.");
+    autoHide.state = NSControlStateValueOff;
+    [autoHide sendAction:autoHide.action to:autoHide.target];
+    Expect(![defaults boolForKey:NPAutoHideTabsDefaultsKey] && alwaysShow.enabled && changes == 2,
+           @"Switching off auto-hide restores the prior top tab setting.");
+    [defaults removePersistentDomainForName:suite];
+    puts("PASS tab auto-hide");
+}
+
 static void TestTabSidebarSettings(void) {
     NSString *suite = [@"org.example.notepad.sidebar-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -2852,6 +2895,7 @@ int main(void) {
         TestEditorTransparencyMigration();
         TestSpellCheckingLifecycle();
         TestChecklistDragSetting();
+        TestTabAutoHide();
         TestTabSidebarSettings();
         TestSettingsSearch();
         TestReleaseNotes();

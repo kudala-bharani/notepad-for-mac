@@ -30,6 +30,7 @@ extern NSString *const NPSortCompletedDefaultsKey;
 extern NSString *const NPReorderChecklistItemsDefaultsKey;
 extern NSString *const NPRestoreTabsDefaultsKey;
 extern NSString *const NPAlwaysShowTabsDefaultsKey;
+extern NSString *const NPAutoHideTabsDefaultsKey;
 extern NSString *const NPShowTabsInSidebarDefaultsKey;
 extern NSString *const NPDragToReorderTabsDefaultsKey;
 extern NSString *const NPSearchAcrossNotesDefaultsKey;

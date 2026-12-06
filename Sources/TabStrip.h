@@ -1,5 +1,8 @@
 #import <AppKit/AppKit.h>
 
+BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealRect,
+                              BOOL sidebar, BOOL isVisible);
+
 @interface NPTabStrip : NSView
 @property (nonatomic, readonly) NSView *tabDocument;
 @property (nonatomic, readonly) NSButton *searchButton;

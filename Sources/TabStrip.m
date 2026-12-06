@@ -5,6 +5,15 @@
 #import <QuartzCore/CATransaction.h>
 #import <QuartzCore/CAMediaTimingFunction.h>
 
+BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealRect,
+                              BOOL sidebar, BOOL isVisible) {
+    if (!NSPointInRect(point, windowBounds)) return NO;
+    if (isVisible) return NSPointInRect(point, revealRect);
+    const CGFloat edgeDistance = 12;
+    return sidebar ? point.x - NSMinX(windowBounds) < edgeDistance
+                   : NSMaxY(windowBounds) - point.y < edgeDistance;
+}
+
 static NSColor *TabActionColor(CGFloat light, CGFloat dark) {
     return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
         BOOL darkAppearance = [[appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]]
@@ -710,6 +719,12 @@ static NSColor *TabActionColor(CGFloat light, CGFloat dark) {
         }
     }
     [self setHoveredTab:hovered];
+}
+
+- (void)setHidden:(BOOL)hidden {
+    if (self.hidden == hidden) return;
+    [super setHidden:hidden];
+    [self refreshPointerAppearance];
 }
 
 - (void)refreshPointerAppearance {
