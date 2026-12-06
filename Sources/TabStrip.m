@@ -6,12 +6,13 @@
 #import <QuartzCore/CAMediaTimingFunction.h>
 
 BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealRect,
-                              BOOL sidebar, BOOL isVisible) {
+                              BOOL sidebar, BOOL isVisible, BOOL fullscreen, BOOL atScreenEdge) {
     if (!NSPointInRect(point, windowBounds)) return NO;
     if (isVisible) return NSPointInRect(point, revealRect);
-    const CGFloat edgeDistance = 12;
-    return sidebar ? point.x - NSMinX(windowBounds) < edgeDistance
-                   : NSMaxY(windowBounds) - point.y < edgeDistance;
+    CGFloat fromTop = NSMaxY(windowBounds) - point.y;
+    if (!sidebar) return fromTop <= 6;
+    if (fullscreen && fromTop < 60) return NO;
+    return point.x - NSMinX(windowBounds) < (atScreenEdge ? 2 : 28);
 }
 
 static NSColor *TabActionColor(CGFloat light, CGFloat dark) {
@@ -328,7 +329,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 - (NSUInteger)insertionIndexAtPoint:(NSPoint)point {
     NSRect row = [self visibleTabRow];
     NSRect dropArea = self.showsTabsInSidebar
-        ? NSMakeRect(NSMinX(row), NSMinY(self.bounds), NSWidth(row), NSHeight(self.bounds))
+        ? NSMakeRect(NSMinX(row), NSMinY(self.bounds), NSWidth(row), NSMaxY(row) - NSMinY(self.bounds))
         : NSMakeRect(NSMinX(self.bounds), NSMinY(row), NSWidth(self.bounds), NSHeight(row));
     if (!NSPointInRect(point, dropArea) || NSPointInRect(point, _newTabButton.frame) ||
         (!_allTabsButton.hidden && NSPointInRect(point, _allTabsButton.frame)) ||
@@ -638,8 +639,8 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 }
 
 - (void)updateActionColors {
-    NSColor *quiet = self.showsTabsInSidebar ? TabActionColor(0.83, 0.32) : TabActionColor(0.55, 0.58);
-    NSColor *hovered = self.showsTabsInSidebar ? TabActionColor(0.338, 0.69) : quiet;
+    NSColor *quiet = self.showsTabsInSidebar ? TabActionColor(0.43, 0.64) : TabActionColor(0.55, 0.58);
+    NSColor *hovered = self.showsTabsInSidebar ? TabActionColor(0.28, 0.84) : quiet;
     for (NSButton *action in @[_newTabButton, _searchButton, _allTabsButton]) {
         action.contentTintColor = action == _hoveredAction ? hovered : quiet;
     }
@@ -690,16 +691,20 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     NSPoint point = [self convertPoint:windowPoint fromView:nil];
     NSRect visible = NSIntersectionRect(self.bounds, self.visibleRect);
     BOOL inside = self.window && !self.isHiddenOrHasHiddenAncestor && NSPointInRect(point, visible);
+    if (inside && self.showsTabsInSidebar) {
+        // A search popup or the resize grip can cover the sidebar's visible rectangle.
+        NSView *content = self.window.contentView;
+        NSPoint hitPoint = [content.superview convertPoint:windowPoint fromView:nil];
+        inside = [[content hitTest:hitPoint] isDescendantOf:self];
+    }
     NSButton *action = inside ? [self actionButtonAtPoint:point] : nil;
 
     // As in Search's DragStrip (Stage.swift), disarm the native title-bar
     // drag before the click arrives. A tab's gesture recognizer is too late
     // to stop AppKit once it has started moving the window.
     BOOL inTopTabs = !self.showsTabsInSidebar && (action != nil || NSPointInRect(point, [self visibleTabRow]));
-    BOOL inSidebarHeader = self.showsTabsInSidebar && action == _searchButton &&
-        point.y >= NSMaxY(self.bounds) - 52;
     BOOL fullScreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    [self setWindowHeldForTabDrag:inside && self.window.isVisible && !fullScreen && (inTopTabs || inSidebarHeader)];
+    [self setWindowHeldForTabDrag:inside && self.window.isVisible && !fullScreen && inTopTabs];
 
     if (!inside || !self.window.isKeyWindow) {
         [self clearPointerAppearance];
@@ -726,6 +731,15 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
         }
     }
     [self setHoveredTab:hovered];
+    // The insertion cursor can persist as the pointer moves off the editor.
+    if (hovered && self.showsTabsInSidebar) [NSCursor.arrowCursor set];
+}
+
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    if (!self.showsTabsInSidebar) return;
+    NSRect rows = NSIntersectionRect(self.visibleRect, [self visibleTabRow]);
+    if (!NSIsEmptyRect(rows)) [self addCursorRect:rows cursor:NSCursor.arrowCursor];
 }
 
 - (void)setHidden:(BOOL)hidden {
@@ -751,12 +765,17 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
-    NSButton *action = _hoveredAction;
-    if (!action || action.hidden || (action == _newTabButton && _newTabFace && !_newTabFace.hidden)) return;
-    NSRect ground = action.frame;
-    NSColor *hover = self.showsTabsInSidebar ? TabActionColor(0.915, 0.130) : TabActionColor(0.965, 0.15);
-    [hover setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:ground xRadius:9 yRadius:9] fill];
+    if (self.showsTabsInSidebar) {
+        for (NSButton *action in @[_searchButton, _newTabButton]) {
+            if (action.hidden || action.transparent || !NSIntersectsRect(dirtyRect, action.frame)) continue;
+            NSColor *fill = action == _hoveredAction ? TabActionColor(0.89, 0.17) : TabActionColor(0.925, 0.125);
+            [fill setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:action.frame xRadius:7 yRadius:7] fill];
+        }
+    } else if (_hoveredAction && !_hoveredAction.hidden) {
+        [TabActionColor(0.965, 0.15) setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:_hoveredAction.frame xRadius:9 yRadius:9] fill];
+    }
 }
 
 - (BOOL)mouseDownCanMoveWindow { return NO; }
@@ -793,7 +812,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
 - (void)fitTabs {
     [self cancelTabDrag];
-    BOOL titledAction = self.showsTabsInSidebar && _newTabButton.image;
+    BOOL titledAction = self.showsTabsInSidebar && !self.showsNoteSearch && _newTabButton.image;
     if (titledAction && !_newTabFace) {
         _newTabFace = [[NPSearchQuietFace alloc] initWithFrame:_newTabButton.bounds];
         _newTabFace.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -803,6 +822,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     _newTabButton.transparent = titledAction;
     if (self.showsTabsInSidebar) [self fitSidebarTabs];
     else [self fitTopTabs];
+    [self.window invalidateCursorRectsForView:self];
     if (_selectedTab.superview == self.tabDocument) [self.tabDocument scrollRectToVisible:_selectedTab.frame];
     [self refreshPointerAppearance];
     [self updateActionColors];
@@ -810,31 +830,29 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
 - (void)fitSidebarTabs {
     _allTabsButton.hidden = YES;
-    const CGFloat inset = 10, rowHeight = 28, gap = 2, doorWidth = 26;
+    // Leave the resize grip clear at the sidebar's trailing edge.
+    const CGFloat inset = 12, rowHeight = 28, gap = 2, actionGap = 6, bottomInset = 8;
     NSSize size = self.bounds.size;
     CGFloat rowWidth = MAX(0, size.width - 2 * inset);
     NSArray<NSView *> *tabs = self.tabDocument.subviews;
     CGFloat rowsHeight = tabs.count ? tabs.count * (rowHeight + gap) - gap : 0;
 
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    CGFloat searchX = fullscreen ? inset : MAX(inset, self.leadingReservedWidth - inset);
-    BOOL searchFitsBesideLights = searchX + doorWidth + inset <= size.width;
-    CGFloat headerHeight = fullscreen && !self.showsNoteSearch ? 8 : 52;
-    if (self.showsNoteSearch && !searchFitsBesideLights) headerHeight += rowHeight;
-    CGFloat rowsTop = MAX(0, size.height - headerHeight);
-    CGFloat actionHeight = MIN(rowHeight, rowsTop);
-    CGFloat available = MAX(0, rowsTop - actionHeight - gap - inset);
-    CGFloat visibleRows = MIN(rowsHeight, available);
-    CGFloat viewportY = rowsTop - visibleRows;
-    CGFloat belowRows = MAX(0, viewportY - (tabs.count ? gap : 0) - actionHeight);
-
+    CGFloat actionsTop = MAX(0, size.height - (fullscreen ? 8 : 52));
+    CGFloat actionHeight = MIN(rowHeight, actionsTop);
+    CGFloat actionY = actionsTop - actionHeight;
+    CGFloat newTabX = inset, actionWidth = rowWidth;
     if (self.showsNoteSearch) {
-        CGFloat x = searchFitsBesideLights ? searchX : inset;
-        CGFloat fromTop = searchFitsBesideLights ? 26 : 66;
-        _searchButton.frame = NSMakeRect(x, MAX(0, size.height - fromTop - doorWidth / 2), doorWidth, doorWidth);
+        CGFloat buttonGap = MIN(actionGap, rowWidth);
+        actionWidth = (rowWidth - buttonGap) / 2;
+        _searchButton.frame = NSMakeRect(inset, actionY, actionWidth, actionHeight);
+        newTabX += actionWidth + buttonGap;
     }
-    _scroller.frame = NSMakeRect(inset, viewportY, rowWidth, visibleRows);
-    _newTabButton.frame = NSMakeRect(inset, belowRows, rowWidth, actionHeight);
+    _newTabButton.frame = NSMakeRect(newTabX, actionY, actionWidth, actionHeight);
+
+    CGFloat rowsTop = MAX(0, actionY - gap);
+    CGFloat visibleRows = MIN(rowsHeight, MAX(0, rowsTop - bottomInset));
+    _scroller.frame = NSMakeRect(inset, rowsTop - visibleRows, rowWidth, visibleRows);
 
     CGFloat documentHeight = MAX(rowsHeight, NSHeight(_scroller.contentView.bounds));
     [self.tabDocument setFrameSize:NSMakeSize(NSWidth(_scroller.contentView.bounds), documentHeight)];

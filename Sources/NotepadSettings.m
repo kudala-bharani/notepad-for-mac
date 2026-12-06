@@ -1289,7 +1289,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
                 SettingsRow(@"rectangle.topthird.inset.filled", @"Always show the tab bar", @"Keep the top tab bar visible with a single note.", showTabs),
                 SettingsRow(@"rectangle.dashed", @"Automatically hide tabs",
-                            @"Move the pointer to the tab edge, or press ⌥⌘T to keep tabs visible.", autoHideTabs),
+                            @"Rest the pointer at the window edge to peek. Press ⌥⌘T to pin or hide tabs.", autoHideTabs),
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⇧⌘F.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),

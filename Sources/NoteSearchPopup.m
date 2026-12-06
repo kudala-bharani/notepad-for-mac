@@ -34,6 +34,7 @@
     if (self) {
         _searchField = [[NPNoteSearchField alloc] initWithFrame:NSZeroRect];
         _searchField.drawsBackground = NO;
+        _searchField.focusRingType = NSFocusRingTypeNone;
         _searchField.controlSize = NSControlSizeLarge;
         _searchField.font = [NSFont systemFontOfSize:15.5];
         _searchField.textColor = NPAppearanceGray(0.09, 0.93);
