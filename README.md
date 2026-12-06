@@ -6,7 +6,7 @@ I missed Windows Notepad after switching to a Mac, so I built the notepad I want
 
 Notepad for Mac is a native macOS app for quick notes and plain-text files. Write in a simple editor, open a tab when you need another note, and turn on writing tools in Settings when you want them.
 
-**[Download Notepad 1.7.8 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.8-preview/Notepad-1.7.8.dmg)**
+**[Download Notepad 1.7.9 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.9-preview/Notepad-1.7.9.dmg)**
 
 macOS 13 Ventura or later · Apple silicon and Intel · [Installation instructions](#install) · [Website](https://kudala-bharani.github.io/notepad/)
 
@@ -40,7 +40,8 @@ Use **Add Card** to write a plain-text card in any column. Drag a card to reorde
 
 ### Tabs & Drafts
 
-- **Show tabs in a sidebar** lists tabs on the left, with **+ New tab** below them. Drag the sidebar’s right edge to resize it, or double-click the edge to reset its width. Notepad remembers your chosen width.
+- **Show tabs in a sidebar** lists tabs on the left, with **New Tab** and optional **Search** buttons above them. Drag the sidebar’s right edge to resize it, or double-click the edge to reset its width. Notepad remembers your chosen width.
+- **Automatically hide tabs** lets you move the pointer to the window edge to slide the tabs into view. Press **⌥⌘T** to keep them visible and give the editor its own space.
 - **Always show the tab bar** is on by default. With one top tab, the **+** button stays visible beside it. With several top tabs, move the pointer over the bar to reveal **+**. As space runs out, the tabs shrink. Use **All Tabs** to reach tabs that are out of view.
 - **Drag to reorder tabs** is on by default and respects your saved preference. Drag a tab left or right in the top bar, or up or down in the sidebar. Nearby tabs slide aside, and Notepad saves the new order with your drafts.
 - **Restore tabs and drafts on launch** is on by default and reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
@@ -64,7 +65,7 @@ Notepad runs on macOS 13 Ventura or later. The public disk image is signed with 
 
 ### Install from a disk image
 
-1. Use the download link above, or open the [1.7.8 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.7.8-preview) and click **Notepad-1.7.8.dmg** under **Assets**.
+1. Use the download link above, or open the [1.7.9 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.7.9-preview) and click **Notepad-1.7.9.dmg** under **Assets**.
 2. Double-click the `.dmg` in Finder. Drag **Notepad** onto the **Applications** shortcut in the window.
 3. Eject the disk image in Finder, then open **Notepad** from Applications. You can delete the downloaded disk image after that.
 
