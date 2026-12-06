@@ -125,7 +125,7 @@ static void CenterOverviewColumn(NSView *column, NSView *container) {
         OverviewRow(@"paintpalette", @"Make it yours",
                     @"In Settings → Appearance, choose a theme, font, text size, custom colors, or editor transparency."),
         OverviewRow(@"arrow.down.circle", @"Get updates",
-                    @"Choose Notepad → Check for Updates, or enable automatic checks in Settings → Updates."),
+                    @"Notepad checks for updates by default. You can change this in Settings → Updates."),
     ], 18);
     [body setCustomSpacing:26 afterView:intro];
     body.translatesAutoresizingMaskIntoConstraints = NO;

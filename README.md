@@ -54,7 +54,7 @@ In **Custom Theme**, turn on **Use a custom theme** to set the editor’s backgr
 
 ## Updates
 
-Choose **Notepad → Check for Updates…** to look for a new version. To check when Notepad opens and periodically while it runs, turn on **Automatically check for updates** under **Settings → Updates**. When a background check finds a new version, click the download button in the title bar to see the update. The update dialog shows the release notes when available. After updating, open **Settings → What’s New** to see the installed version’s highlights and links to related settings.
+Choose **Notepad → Check for Updates…** to look for a new version. Use **Automatically check for updates** under **Settings → Updates** to control checks at launch and while the app runs. When a background check finds a new version, click the download button in the title bar to see the update. The update dialog shows the release notes when available. After updating, open **Settings → What’s New** to see the installed version’s highlights and links to related settings.
 
 If your copy predates the update menu, install the current disk image once.
 
