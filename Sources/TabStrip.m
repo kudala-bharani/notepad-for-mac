@@ -22,6 +22,13 @@ static NSColor *TabActionColor(CGFloat light, CGFloat dark) {
     }];
 }
 
+static NSImage *NoteSearchIcon(BOOL sidebar) {
+    NSImage *icon = [NSImage imageWithSystemSymbolName:@"magnifyingglass" accessibilityDescription:@"Search across notes"];
+    NSImageSymbolConfiguration *size = [NSImageSymbolConfiguration configurationWithPointSize:sidebar ? 10 : 13
+                                                                                       weight:NSFontWeightMedium];
+    return [icon imageWithSymbolConfiguration:size] ?: icon;
+}
+
 @interface NPTabScroller : NSScrollView
 @end
 
@@ -155,8 +162,7 @@ static NSColor *TabActionColor(CGFloat light, CGFloat dark) {
         _allTabsButton.bordered = NO;
         _allTabsButton.hidden = YES;
         [self addSubview:_allTabsButton];
-        NSImage *magnifier = [NSImage imageWithSystemSymbolName:@"magnifyingglass" accessibilityDescription:@"Search across notes"];
-        _searchButton = [NSButton buttonWithImage:[magnifier imageWithSymbolConfiguration:iconSize] target:nil action:NULL];
+        _searchButton = [NSButton buttonWithImage:NoteSearchIcon(NO) target:nil action:NULL];
         _searchButton.imagePosition = NSImageOnly;
         _searchButton.bordered = NO;
         _searchButton.accessibilityLabel = @"Search across notes";
@@ -211,6 +217,7 @@ static NSColor *TabActionColor(CGFloat light, CGFloat dark) {
     if (_showsTabsInSidebar == showsTabsInSidebar) return;
     _showsTabsInSidebar = showsTabsInSidebar;
     _scroller.hasVerticalScroller = showsTabsInSidebar;
+    _searchButton.image = NoteSearchIcon(showsTabsInSidebar);
     [self invalidateIntrinsicContentSize];
     [self fitTabs];
 }

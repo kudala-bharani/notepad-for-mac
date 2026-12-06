@@ -2455,6 +2455,7 @@ static void TestNoteSearchLayout(void) {
     Expect(search.image && search.imagePosition == NSImageOnly &&
            [search.accessibilityLabel isEqualToString:@"Search across notes"] && [search.toolTip containsString:@"⇧⌘F"],
            @"The magnifier is an icon-only button with an accessible label and keyboard shortcut.");
+    NSSize topIcon = search.image.size;
     NSRect unreservedViewport = scroller.frame;
 
     strip.showsNoteSearch = YES;
@@ -2487,12 +2488,18 @@ static void TestNoteSearchLayout(void) {
            NSMaxY(add.frame) < NSMinY(scroller.frame) && NSEqualRects(add.frame, originalSidebarAddFrame) &&
            allTabs.hidden && scroller.hasVerticalScroller,
            @"Search fits beside the lights and New tab stays below the same sidebar list.");
+    NSSize sidebarIcon = search.image.size;
+    Expect(topIcon.width > sidebarIcon.width && topIcon.height > sidebarIcon.height &&
+           NSWidth(search.frame) >= sidebarIcon.width,
+           @"The top magnifier is larger without growing the sidebar icon or its hit target.");
     Expect(!search.bordered && !add.bordered,
            @"Sidebar Search and New tab use borderless controls.");
     strip.showsNoteSearch = NO;
     Expect(search.hidden && NSEqualRects(add.frame, originalSidebarAddFrame) &&
            !add.bordered && add.bezelStyle == originalBezelStyle,
            @"Disabling search restores the single sidebar New Tab control.");
+    strip.showsTabsInSidebar = NO;
+    Expect(NSEqualSizes(search.image.size, topIcon), @"Switching back restores the larger top magnifier.");
     [window close];
     puts("PASS note search layout");
 }
