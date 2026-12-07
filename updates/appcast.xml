@@ -3,28 +3,29 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.8.1</title>
-            <pubDate>Sun, 06 Dec 2026 20:34:40 -0500</pubDate>
-            <sparkle:version>20</sparkle:version>
-            <sparkle:shortVersionString>1.8.1</sparkle:shortVersionString>
+            <title>1.8.2</title>
+            <pubDate>Sun, 06 Dec 2026 21:14:32 -0500</pubDate>
+            <sparkle:version>21</sparkle:version>
+            <sparkle:shortVersionString>1.8.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.1
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.2
 
-Note search is easier to open and navigate, and the update button stays aligned with the top tabs.
+Notepad has simpler settings and a consistent pointer over clickable search results and sidebar tabs.
 
 ### Changed
 
-- **Search across notes.** With this option enabled, press ⌘F to open note search and ⇧⌘F to find text in the current note. The empty search field shows its ⌘F shortcut.
-- **Search results scrollbar.** The results panel uses the same thinner scrollbar as the note editor.
+- **Wrap long lines.** New installations wrap long lines by default and existing sessions keep their saved choice.
+- **Top tab bar.** The bar is available with a single tab. Use **Automatically hide tabs** to tuck it away between uses.
+- **Appearance.** Choose System, Light, or Dark. Paper and custom colors have been removed. Editor transparency remains available.
 
 ### Fixed
 
-- **Search result cursor.** The pointer switches to an arrow over the clickable results.
-- **Update button alignment.** The download icon lines up with Search and the top tab bar in full screen.
+- **Search result cursor.** The pointer becomes an arrow over note search results.
+- **Sidebar cursor.** Tabs show an arrow after the sidebar slides in on hover.
 
 The notarized universal disk image supports Apple silicon and Intel Macs running macOS 13 Ventura or later.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.1-preview/Notepad-1.8.1.dmg" length="3338215" type="application/octet-stream" sparkle:edSignature="wvSHE5i0cnwiZ1lD3INVLbUiQjMnrrB5yWuVjAxEz7LqQNZRw4/hJAqCS3XIRta4kFbpIgLmKi4BRrwYb7tkCg=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.2-preview/Notepad-1.8.2.dmg" length="3366027" type="application/octet-stream" sparkle:edSignature="ePJz1wGl4Ez4O5WPtBRYzFv+L6N1USr0CQHfDtxr+bmG9G9uFOFSxYtspI8sdEExbMbp9J4KVsWwPAliQlpyDw=="/>
         </item>
     </channel>
 </rss>
