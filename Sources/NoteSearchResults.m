@@ -1,5 +1,32 @@
 #import "NoteSearchResults.h"
 
+@interface NPNoteSearchResultsScrollView : NSScrollView
+@end
+
+@implementation NPNoteSearchResultsScrollView {
+    NSTrackingArea *_cursorTrackingArea;
+}
+
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    NSRect visible = self.visibleRect;
+    if (!NSIsEmptyRect(visible)) [self addCursorRect:visible cursor:NSCursor.arrowCursor];
+}
+
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_cursorTrackingArea) [self removeTrackingArea:_cursorTrackingArea];
+    _cursorTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingCursorUpdate | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil];
+    [self addTrackingArea:_cursorTrackingArea];
+}
+
+- (void)cursorUpdate:(NSEvent *)event {
+    [NSCursor.arrowCursor set];
+}
+
+@end
+
 @interface NPNoteSearchResultRow : NSObject
 @property (nonatomic, strong) NPNoteSearchGroup *group;
 @property (nonatomic, strong) NPNoteSearchMatch *match;
@@ -23,9 +50,10 @@
 }
 
 - (void)loadView {
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 360, 52)];
+    NSScrollView *scroll = [[NPNoteSearchResultsScrollView alloc] initWithFrame:NSMakeRect(0, 0, 360, 52)];
     scroll.drawsBackground = NO;
     scroll.hasVerticalScroller = YES;
+    scroll.verticalScroller.controlSize = NSControlSizeSmall;
     scroll.autohidesScrollers = YES;
     self.table = [[NSTableView alloc] initWithFrame:scroll.contentView.bounds];
     self.table.identifier = @"NotepadNoteSearchResults";

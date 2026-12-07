@@ -280,7 +280,7 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic) BOOL pinsTabs;
 @property (nonatomic, strong) NSMenuItem *pinTabMenuItem;
 @property (nonatomic) BOOL searchAcrossNotes;
-@property (nonatomic, strong) NSMenuItem *noteSearchMenuItem;
+@property (nonatomic, strong) NSMenuItem *currentNoteFindMenuItem;
 @property (nonatomic, strong) NPNoteSearchPopup *noteSearchPopup;
 @property (nonatomic, copy) NSString *displayedNoteSearchQuery;
 @property (nonatomic, weak) NSResponder *noteSearchPreviousResponder;
@@ -429,18 +429,19 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [edit addItem:MenuItem(@"Select All", @selector(selectAll:), @"a", cmd, nil)];
     [edit addItem:NSMenuItem.separatorItem];
     NSMenu *find = Submenu(edit, @"Find");
-    NSMenuItem *showFind = MenuItem(@"Find…", @selector(showFind:), @"f", cmd, self);
+    NSMenuItem *showFind = MenuItem(@"Find in Current Note…", @selector(showFind:), @"f", cmd, self);
     showFind.tag = NSTextFinderActionShowFindInterface;
     [find addItem:showFind];
-    NSMenuItem *nextFind = MenuItem(@"Find Next", @selector(performTextFinderAction:), @"g", cmd, nil);
+    self.currentNoteFindMenuItem = MenuItem(@"Find in Current Note…", @selector(performCurrentNoteFind:), @"f", cmd | shift, self);
+    self.currentNoteFindMenuItem.tag = NSTextFinderActionShowFindInterface;
+    self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
+    [find addItem:self.currentNoteFindMenuItem];
+    NSMenuItem *nextFind = MenuItem(@"Find Next", @selector(performCurrentNoteFind:), @"g", cmd, self);
     nextFind.tag = NSTextFinderActionNextMatch;
     [find addItem:nextFind];
-    NSMenuItem *previousFind = MenuItem(@"Find Previous", @selector(performTextFinderAction:), @"g", cmd | shift, nil);
+    NSMenuItem *previousFind = MenuItem(@"Find Previous", @selector(performCurrentNoteFind:), @"g", cmd | shift, self);
     previousFind.tag = NSTextFinderActionPreviousMatch;
     [find addItem:previousFind];
-    self.noteSearchMenuItem = MenuItem(@"Search Across Notes…", @selector(focusNoteSearch:), @"f", cmd | shift, self);
-    self.noteSearchMenuItem.hidden = !self.searchAcrossNotes;
-    [find addItem:self.noteSearchMenuItem];
 
     NSMenu *format = Submenu(bar, @"Format");
     self.formatMenuItem = bar.itemArray.lastObject;
@@ -657,7 +658,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     [self updateFormattingMenus];
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
-    self.noteSearchMenuItem.hidden = !self.searchAcrossNotes;
+    self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [self dismissNoteSearch];
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
@@ -988,7 +989,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     self.tabStrip.showsNoteSearch = self.searchAcrossNotes;
     self.tabStrip.leadingReservedWidth = fullscreen ? 12 : 100;
-    self.tabStrip.trailingReservedWidth = self.updateButton ? 48 : 0;
+    self.tabStrip.trailingReservedWidth = self.updateButton ? NPUpdateButtonWidth + 4 : 0;
+    if (fullscreen && sidebar) [self placeUpdateButtonInFullscreenSidebarTitlebar];
+    else [self placeUpdateButtonInWindowChrome];
 
     BOOL showsTabs = sidebar || self.searchAcrossNotes || self.alwaysShowsTabs || self.settingsTab ||
                      self.kanbanTab || self.session.notes.count > 1 ||
@@ -999,7 +1002,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     } else if (newlyFolding) {
         [self setTabNavigationVisible:NO];
     }
-    self.tabStripHeight.constant = fullscreen && !self.autoHidesTabs && !showsTabs ? 0 : NPChromeHeight;
+    BOOL reservesBandForUpdate = fullscreen && !sidebar && self.updateButton != nil;
+    self.tabStripHeight.constant = fullscreen && !self.autoHidesTabs && !showsTabs && !reservesBandForUpdate
+        ? 0 : NPChromeHeight;
     [self updateEditorTabInsets];
     [self configureTabRevealTracking];
     if (self.autoHidesTabs && !self.keepsTabsVisible) {
@@ -1044,14 +1049,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (void)updateFoldedWindowControls {
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
     BOOL foldedOrMoving = self.tabStrip.hidden || self.tabStrip.animatesPeek;
-    BOOL hideControls = self.autoHidesTabs && foldedOrMoving && !fullscreen;
+    BOOL hidesAutoHideChrome = self.autoHidesTabs && foldedOrMoving;
+    BOOL hideControls = hidesAutoHideChrome && !fullscreen;
     NSView *bar = hideControls ? [self.window standardWindowButton:NSWindowCloseButton].superview : nil;
     if (self.hiddenTrafficLightBar != bar) {
         self.hiddenTrafficLightBar.hidden = NO;
         self.hiddenTrafficLightBar = bar;
     }
     bar.hidden = YES;
-    self.updateButton.hidden = hideControls;
+    self.updateButton.hidden = hidesAutoHideChrome && !(fullscreen && self.showsTabsInSidebar);
     self.windowDragBand.hidden = !self.autoHidesTabs || fullscreen ||
                                  (!self.showsTabsInSidebar && !self.tabStrip.hidden);
 }
@@ -1287,16 +1293,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self cancelTabRevealTimer];
     self.hiddenTrafficLightBar.hidden = NO;
     self.hiddenTrafficLightBar = nil;
-    self.updateButton.hidden = NO;
+    if (self.showsTabsInSidebar) self.updateButton.hidden = NO;
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
-    [self placeUpdateButtonInFullscreenTitlebar];
     [self updateTabLayout];
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
-    [self placeUpdateButtonInWindowChrome];
     [self updateTabLayout];
 }
 
@@ -1346,12 +1350,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)placeUpdateButtonInWindowChrome {
+    NSView *root = self.window.contentView;
     NSButton *button = self.updateButton;
-    if (!button) return;
+    if (!root || !button || button.superview == root) return;
     [self.fullscreenUpdateAccessory removeFromParentViewController];
     self.fullscreenUpdateAccessory = nil;
     [button removeFromSuperview];
-    NSView *root = self.window.contentView;
     button.frame = NSMakeRect(NSMaxX(root.bounds) - NPUpdateButtonWidth,
                               NSMaxY(root.bounds) - (NPChromeHeight + NPUpdateButtonHeight) / 2,
                               NPUpdateButtonWidth, NPUpdateButtonHeight);
@@ -1359,10 +1363,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [root addSubview:button];
 }
 
-- (void)placeUpdateButtonInFullscreenTitlebar {
+- (void)placeUpdateButtonInFullscreenSidebarTitlebar {
     NSButton *button = self.updateButton;
     if (!button || self.fullscreenUpdateAccessory) return;
-    // In full screen the system title bar can reveal the update independently of the tabs.
+    // Fullscreen sidebar layout has no top band above the editor.
     [button removeFromSuperview];
     button.autoresizingMask = NSViewNotSizable;
     button.frame = NSMakeRect(0, 0, NPUpdateButtonWidth, NPUpdateButtonHeight);
@@ -1387,11 +1391,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         button.contentTintColor = NSColor.systemBlueColor;
         button.accessibilityIdentifier = @"NotepadUpdateButton";
         self.updateButton = button;
-        if (self.window.styleMask & NSWindowStyleMaskFullScreen) {
-            [self placeUpdateButtonInFullscreenTitlebar];
-        } else {
-            [self placeUpdateButtonInWindowChrome];
-        }
     }
     self.updateButton.toolTip = label;
     self.updateButton.accessibilityLabel = label;
@@ -1752,14 +1751,21 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)showFind:(NSMenuItem *)sender {
-    [self dismissNoteSearch];
     if ([self isShowingSettings]) {
+        [self dismissNoteSearch];
         [self.settingsController focusSearch];
-        return;
+    } else if (self.searchAcrossNotes) {
+        [self focusNoteSearch:sender];
+    } else {
+        [self performCurrentNoteFind:sender];
     }
+}
+
+- (void)performCurrentNoteFind:(NSMenuItem *)sender {
+    [self dismissNoteSearch];
     NPLiveEditor *editor = [self activeEditor];
     if (!editor) return;
-    [self.window makeFirstResponder:editor];
+    if (sender.tag == NSTextFinderActionShowFindInterface) [self.window makeFirstResponder:editor];
     [editor performTextFinderAction:sender];
 }
 
@@ -1943,8 +1949,13 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         item.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
         return self.pinsTabs && note.pinnable && [self.session.notes indexOfObjectIdenticalTo:note] != NSNotFound;
     }
-    if (item.action == @selector(focusNoteSearch:)) return self.searchAcrossNotes && self.window != nil;
-    if (item.action == @selector(showFind:)) return [self isShowingSettings] || [self activeEditor] != nil;
+    if (item.action == @selector(showFind:)) {
+        BOOL settings = [self isShowingSettings];
+        item.title = settings ? @"Find a Setting…" :
+            (self.searchAcrossNotes ? @"Search Across Notes…" : @"Find in Current Note…");
+        return settings || (self.searchAcrossNotes && self.window != nil) || [self activeEditor] != nil;
+    }
+    if (item.action == @selector(performCurrentNoteFind:)) return [self activeEditor] != nil;
     if (item.action == @selector(restoreSavedTabs:)) return self.session.savedNotes.count > 0;
     if (item.action == @selector(reopenTab:)) return self.session.closedNotes.count > 0;
     if (item.action == @selector(nextTab:) || item.action == @selector(previousTab:)) {

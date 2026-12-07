@@ -1127,6 +1127,24 @@ static void TestNoteSearchResults(void) {
     [results showGroups:groups];
     [results moveSelectionBy:-1];
     NSScrollView *scroll = table.enclosingScrollView;
+    [scroll updateTrackingAreas];
+    NSTrackingAreaOptions cursorOptions = NSTrackingCursorUpdate | NSTrackingInVisibleRect;
+    BOOL hasResultCursorArea = NO;
+    for (NSTrackingArea *area in scroll.trackingAreas) {
+        if (area.owner == scroll && (area.options & cursorOptions) == cursorOptions) hasResultCursorArea = YES;
+    }
+    NSCursor *previousCursor = NSCursor.currentCursor;
+    [NSCursor.IBeamCursor set];
+    NSPoint overResults = [scroll convertPoint:NSMakePoint(NSMidX(scroll.bounds), NSMidY(scroll.bounds)) toView:nil];
+    NSEvent *cursorEvent = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:overResults modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0];
+    [scroll cursorUpdate:cursorEvent];
+    BOOL usesArrowCursor = NSCursor.currentCursor == NSCursor.arrowCursor;
+    [previousCursor set];
+    Expect(hasResultCursorArea && usesArrowCursor,
+           @"The results viewport replaces a lingering I-beam with an arrow over results.");
+    Expect(scroll.hasVerticalScroller && scroll.verticalScroller.controlSize == NSControlSizeSmall && scroll.autohidesScrollers,
+           @"Search results use the same thin, automatically hidden scrollbar as the note editor.");
     NSRect selectedFrame = [table rectOfRow:table.selectedRow];
     Expect(table.selectedRow == 5 && NSMinY(scroll.documentVisibleRect) > 0 &&
            NSIntersectsRect(scroll.documentVisibleRect, selectedFrame),
@@ -1626,6 +1644,17 @@ static void TestNoteSearchPopup(void) {
            @"The popup search field accepts keyboard focus.");
     Expect(popup.searchField.focusRingType == NSFocusRingTypeNone,
            @"The focused search field keeps the popup's single panel outline.");
+    NSTextField *hint = (NSTextField *)ViewWithIdentifier(popup.searchField, @"NotepadNoteSearchShortcutHint");
+    NSSearchFieldCell *searchCell = (NSSearchFieldCell *)popup.searchField.cell;
+    NSRect input = [searchCell searchTextRectForBounds:popup.searchField.bounds];
+    Expect([hint.stringValue isEqualToString:@"⌘F"] && !hint.hidden && !hint.isAccessibilityElement &&
+           NSContainsRect(popup.searchField.bounds, hint.frame) && NSMaxX(input) <= NSMinX(hint.frame),
+           @"The empty field shows its noninteractive shortcut hint clear of the field editor.");
+    NSTextView *queryEditor = (NSTextView *)popup.searchField.currentEditor;
+    [queryEditor insertText:@"result" replacementRange:NSMakeRange(0, 0)];
+    Expect(hint.hidden && [queryEditor.string isEqualToString:@"result"], @"Typing hides the hint without consuming the query.");
+    [queryEditor insertText:@"" replacementRange:NSMakeRange(0, queryEditor.string.length)];
+    Expect(!hint.hidden && popup.searchField.currentEditor == queryEditor, @"Clearing the query restores the hint without moving focus.");
 
     NPNote *draft = [NPNote new];
     draft.text = [@"Draft\n" stringByPaddingToLength:1200 withString:@"One sentence with another result. " startingAtIndex:0];
@@ -2564,7 +2593,7 @@ static void TestNoteSearchLayout(void) {
     Expect([search isKindOfClass:NSButton.class] && search.hidden && !strip.showsNoteSearch,
            @"The search button starts hidden until note search is enabled.");
     Expect(search.image && search.imagePosition == NSImageOnly &&
-           [search.accessibilityLabel isEqualToString:@"Search across notes"] && [search.toolTip containsString:@"⇧⌘F"],
+           [search.accessibilityLabel isEqualToString:@"Search across notes"] && [search.toolTip isEqualToString:@"Search across notes (⌘F)"],
            @"The magnifier is an icon-only button with an accessible label and keyboard shortcut.");
     NSSize topIcon = search.image.size;
     NSRect unreservedViewport = scroller.frame;
