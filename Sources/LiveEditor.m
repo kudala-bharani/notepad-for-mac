@@ -2,6 +2,7 @@
 #import "EditorTypography.h"
 #import "LiveMarkdown.h"
 #import "TaskListEditing.h"
+#import "WindowCursor.h"
 
 static NSRange ParagraphAt(NSString *text, NSUInteger position) {
     position = MIN(position, text.length);
@@ -1522,12 +1523,20 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     return self.showingTaskControlCursor;
 }
 
+- (BOOL)ignoresCoveredCursorEvent:(NSEvent *)event {
+    if (!NPWindowPointUsesArrowCursor(self.window, event.locationInWindow)) return NO;
+    self.showingTaskControlCursor = NO;
+    return YES;
+}
+
 - (void)cursorUpdate:(NSEvent *)event {
+    if ([self ignoresCoveredCursorEvent:event]) return;
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     if (![self setTaskControlCursorAtPoint:point]) [super cursorUpdate:event];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
+    if ([self ignoresCoveredCursorEvent:event]) return;
     BOOL wasOverTaskControl = self.showingTaskControlCursor;
     [super mouseMoved:event];
     // Cursor-update events can skip transitions inside the text view's tracking area.

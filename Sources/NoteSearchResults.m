@@ -1,46 +1,15 @@
 #import "NoteSearchResults.h"
+#import "WindowCursor.h"
 
-@interface NPNoteSearchResultsScrollView : NSScrollView
+@interface NPNoteSearchResultsScrollView : NSScrollView <NPArrowCursorRegion>
 @end
 
-@implementation NPNoteSearchResultsScrollView {
-    NSTrackingArea *_cursorTrackingArea;
-}
+@implementation NPNoteSearchResultsScrollView
 
 - (void)resetCursorRects {
     [super resetCursorRects];
     NSRect visible = self.visibleRect;
     if (!NSIsEmptyRect(visible)) [self addCursorRect:visible cursor:NSCursor.arrowCursor];
-}
-
-- (void)updateTrackingAreas {
-    [super updateTrackingAreas];
-    if (_cursorTrackingArea) [self removeTrackingArea:_cursorTrackingArea];
-    NSTrackingAreaOptions options = NSTrackingCursorUpdate | NSTrackingMouseEnteredAndExited |
-        NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
-    _cursorTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil];
-    [self addTrackingArea:_cursorTrackingArea];
-}
-
-- (void)updateResultCursorAtWindowPoint:(NSPoint)windowPoint {
-    if (self.isHiddenOrHasHiddenAncestor ||
-        !NSMouseInRect([self convertPoint:windowPoint fromView:nil], self.visibleRect, self.isFlipped)) return;
-    NSView *content = self.window.contentView;
-    NSPoint hitPoint = [content.superview convertPoint:windowPoint fromView:nil];
-    if ([[content hitTest:hitPoint] isDescendantOf:self]) [NSCursor.arrowCursor set];
-}
-
-- (void)cursorUpdate:(NSEvent *)event {
-    [self updateResultCursorAtWindowPoint:event.locationInWindow];
-}
-
-- (void)mouseEntered:(NSEvent *)event {
-    [self updateResultCursorAtWindowPoint:event.locationInWindow];
-}
-
-- (void)mouseMoved:(NSEvent *)event {
-    // The field editor can retain its I-beam when AppKit skips a cursor update inside the window.
-    [self updateResultCursorAtWindowPoint:event.locationInWindow];
 }
 
 @end
