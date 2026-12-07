@@ -226,6 +226,7 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
         _notes = [NSMutableArray array];
         _closedNotes = [NSMutableArray array];
         _savedNotes = @[];
+        _wrapsLines = YES;
     }
     return self;
 }

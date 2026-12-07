@@ -5,9 +5,6 @@
 #include <math.h>
 
 NSString *const NPThemeDefaultsKey = @"NotepadTheme";
-NSString *const NPCustomThemeEnabledDefaultsKey = @"NotepadCustomThemeEnabled";
-NSString *const NPCustomThemeBackgroundDefaultsKey = @"NotepadCustomThemeBackground";
-NSString *const NPCustomThemeTextDefaultsKey = @"NotepadCustomThemeText";
 NSString *const NPEditorTransparencyDefaultsKey = @"NotepadEditorTransparency";
 NSString *const NPTextSizeDefaultsKey = @"NotepadTextSize";
 NSString *const NPFontDefaultsKey = @"NotepadFont";
@@ -16,7 +13,6 @@ NSString *const NPCheckboxesDefaultsKey = @"NotepadCheckboxes";
 NSString *const NPSortCompletedDefaultsKey = @"NotepadSortCompleted";
 NSString *const NPReorderChecklistItemsDefaultsKey = @"NotepadReorderChecklistItems";
 NSString *const NPRestoreTabsDefaultsKey = @"NotepadRestoreTabs";
-NSString *const NPAlwaysShowTabsDefaultsKey = @"NotepadAlwaysShowTabs";
 NSString *const NPAutoHideTabsDefaultsKey = @"NotepadAutoHideTabs";
 NSString *const NPShowTabsInSidebarDefaultsKey = @"NotepadShowTabsInSidebar";
 NSString *const NPDragToReorderTabsDefaultsKey = @"NotepadDragToReorderTabs";
@@ -26,107 +22,14 @@ NSString *const NPSpellCheckDefaultsKey = @"NotepadSpellCheck";
 NSString *const NPClickablePastedURLsDefaultsKey = @"NotepadClickablePastedURLs";
 NSString *const NPKanbanEnabledDefaultsKey = @"NotepadKanbanEnabled";
 
+static NSString *const NPLegacyCustomThemeEnabledDefaultsKey = @"NotepadCustomThemeEnabled";
 static NSString *const NPLegacyCustomThemeTransparencyDefaultsKey = @"NotepadCustomThemeTransparency";
 static const CGFloat NPEditorMaximumTransparency = 0.65;
 
-static NSString *const NPDisplayP3 = @"Display P3";
-
-static NSColorSpace *ThemeRGBColorSpace(NSColor *color) {
-    return color.type == NSColorTypeComponentBased && [color.colorSpace isEqual:NSColorSpace.displayP3ColorSpace] ?
-        NSColorSpace.displayP3ColorSpace : NSColorSpace.sRGBColorSpace;
-}
-
-static NSColor *ThemeRGBColor(NSColorSpace *space, CGFloat red, CGFloat green, CGFloat blue) {
-    CGFloat components[] = {red, green, blue, 1};
-    return [NSColor colorWithColorSpace:space components:components count:4];
-}
-
-static NSColor *CustomThemeColor(NSUserDefaults *defaults, NSString *key, CGFloat defaultShade) {
-    id stored = [defaults objectForKey:key];
-    NSColorSpace *space = NSColorSpace.sRGBColorSpace;
-    if ([stored isKindOfClass:NSDictionary.class] && [stored[@"space"] isEqual:NPDisplayP3]) {
-        space = NSColorSpace.displayP3ColorSpace;
-        stored = stored[@"components"];
-    }
-    if ([stored isKindOfClass:NSArray.class] && [stored count] == 3) {
-        CGFloat rgb[3];
-        NSUInteger index = 0;
-        for (id value in (NSArray *)stored) {
-            if (![value isKindOfClass:NSNumber.class]) break;
-            CGFloat component = [value doubleValue];
-            if (!isfinite(component) || component < 0 || component > 1) break;
-            rgb[index++] = component;
-        }
-        if (index == 3) return ThemeRGBColor(space, rgb[0], rgb[1], rgb[2]);
-    }
-    return [NSColor colorWithSRGBRed:defaultShade green:defaultShade blue:defaultShade alpha:1];
-}
-
-NSColor *NPCustomThemeBackgroundColor(NSUserDefaults *defaults) {
-    return CustomThemeColor(defaults, NPCustomThemeBackgroundDefaultsKey, 1);
-}
-
-NSColor *NPCustomThemeTextColor(NSUserDefaults *defaults) {
-    return CustomThemeColor(defaults, NPCustomThemeTextDefaultsKey, 0.09);
-}
-
-static CGFloat LinearColorComponent(CGFloat component) {
-    return component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4);
-}
-
-static CGFloat SRGBComponent(CGFloat linear) {
-    return linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1.0 / 2.4) - 0.055;
-}
-
-static CGFloat ColorLuminance(NSColor *color) {
-    NSColorSpace *space = ThemeRGBColorSpace(color);
-    NSColor *rgb = [color colorUsingColorSpace:space];
-    CGFloat red = LinearColorComponent(rgb.redComponent);
-    CGFloat green = LinearColorComponent(rgb.greenComponent);
-    CGFloat blue = LinearColorComponent(rgb.blueComponent);
-    if ([space isEqual:NSColorSpace.displayP3ColorSpace]) {
-        return 0.228975 * red + 0.691738 * green + 0.079287 * blue;
-    }
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-static NSColor *ContrastingThemeTextColor(NSColor *ink, NSColor *canvas) {
-    CGFloat textLuminance = ColorLuminance(ink);
-    CGFloat backgroundLight = ColorLuminance(canvas) + 0.05;
-    CGFloat darkestLightInk = backgroundLight * 4.5 - 0.05;
-    CGFloat lightestDarkInk = backgroundLight / 4.5 - 0.05;
-    if (textLuminance >= darkestLightInk || textLuminance <= lightestDarkInk) return ink;
-
-    // Interpolate in linear light so the smallest blend reaches the contrast target.
-    CGFloat darken = lightestDarkInk >= 0 ? (textLuminance - lightestDarkInk) / textLuminance : INFINITY;
-    CGFloat lighten = darkestLightInk <= 1 ? (darkestLightInk - textLuminance) / (1 - textLuminance) : INFINITY;
-    CGFloat mix = MIN(darken, lighten);
-    CGFloat offset = darken <= lighten ? 0 : mix;
-    NSColorSpace *space = ThemeRGBColorSpace(ink);
-    NSColor *rgb = [ink colorUsingColorSpace:space];
-    return ThemeRGBColor(space,
-                         SRGBComponent(LinearColorComponent(rgb.redComponent) * (1 - mix) + offset),
-                         SRGBComponent(LinearColorComponent(rgb.greenComponent) * (1 - mix) + offset),
-                         SRGBComponent(LinearColorComponent(rgb.blueComponent) * (1 - mix) + offset));
-}
-
-NSColor *NPReadableThemeTextColor(NSColor *ink, NSColor *canvas, CGFloat transparency) {
-    if (!ink || !canvas) return nil;
-    if (transparency == 0) return ContrastingThemeTextColor(ink, canvas);
-    NSColorSpace *space = ThemeRGBColorSpace(canvas);
-    NSColor *rgb = [canvas colorUsingColorSpace:space];
-    return [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
-        __block NSColor *matte;
-        [appearance performAsCurrentDrawingAppearance:^{
-            matte = [NSColor.windowBackgroundColor colorUsingColorSpace:space];
-        }];
-        if (!matte) return ContrastingThemeTextColor(ink, rgb);
-        CGFloat tint = 1 - transparency;
-        NSColor *estimated = ThemeRGBColor(space, rgb.redComponent * tint + matte.redComponent * transparency,
-            rgb.greenComponent * tint + matte.greenComponent * transparency,
-            rgb.blueComponent * tint + matte.blueComponent * transparency);
-        return ContrastingThemeTextColor(ink, estimated);
-    }];
+NPTheme NPPreferredTheme(NSUserDefaults *defaults) {
+    NSInteger theme = [defaults integerForKey:NPThemeDefaultsKey];
+    // Value 3 was the former Paper theme. It now uses the system appearance.
+    return theme >= NPThemeSystem && theme <= NPThemeDark ? (NPTheme)theme : NPThemeSystem;
 }
 
 static CGFloat ConstrainEditorTransparency(CGFloat value) {
@@ -164,14 +67,13 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
     id legacyTransparency = [defaults objectForKey:NPLegacyCustomThemeTransparencyDefaultsKey];
     if (legacyTransparency && ![defaults objectForKey:NPEditorTransparencyDefaultsKey]) {
         // The old setting only affected the editor when the custom theme was on.
-        CGFloat value = [defaults boolForKey:NPCustomThemeEnabledDefaultsKey] ?
+        CGFloat value = [defaults boolForKey:NPLegacyCustomThemeEnabledDefaultsKey] ?
             EditorTransparencyFromPreference(legacyTransparency) : 0;
         [defaults setDouble:value forKey:NPEditorTransparencyDefaultsKey];
     }
 
     [defaults registerDefaults:@{
         NPThemeDefaultsKey: @(NPThemeSystem),
-        NPCustomThemeEnabledDefaultsKey: @NO,
         NPTextSizeDefaultsKey: @(NPDefaultEditorTextSize()),
         NPFontDefaultsKey: @(NPFontSystem),
         NPMarkdownDefaultsKey: @NO,
@@ -179,7 +81,6 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPSortCompletedDefaultsKey: @NO,
         NPReorderChecklistItemsDefaultsKey: @NO,
         NPRestoreTabsDefaultsKey: @YES,
-        NPAlwaysShowTabsDefaultsKey: @YES,
         NPAutoHideTabsDefaultsKey: @NO,
         NPShowTabsInSidebarDefaultsKey: @NO,
         NPDragToReorderTabsDefaultsKey: @YES,
@@ -658,14 +559,11 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 @property (nonatomic, copy) void (^settingsChanged)(void);
 @property (nonatomic, copy) void (^wordWrapChanged)(BOOL);
 @property (nonatomic, strong) NSArray<NPSettingsToggle *> *featureSwitches;
-@property (nonatomic, strong) NSArray<NPSettingsToggle *> *topTabSwitches;
 @property (nonatomic, strong) NPSettingsToggle *sortCompletedSwitch;
 @property (nonatomic, strong) NPSettingsToggle *reorderChecklistsSwitch;
 @property (nonatomic, strong) NPSettingsToggle *wrapSwitch;
 @property (nonatomic, strong) NPSettingsToggle *automaticUpdateChecksSwitch;
 @property (nonatomic, strong) NSPopUpButton *themePopup;
-@property (nonatomic, strong) NSColorWell *customThemeBackgroundWell;
-@property (nonatomic, strong) NSColorWell *customThemeTextWell;
 @property (nonatomic, strong) NSSlider *editorTransparencySlider;
 @property (nonatomic, strong) NSTextField *editorTransparencyLabel;
 @property (nonatomic, strong) NSPopUpButton *fontPopup;
@@ -1251,19 +1149,15 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *pastedURLs = [self switchWithKey:NPClickablePastedURLsDefaultsKey];
     NPSettingsToggle *restore = [self switchWithKey:NPRestoreTabsDefaultsKey];
     restore.toolTip = @"Saved drafts can still be recovered from the File menu.";
-    NPSettingsToggle *showTabs = [self switchWithKey:NPAlwaysShowTabsDefaultsKey];
     NPSettingsToggle *autoHideTabs = [self switchWithKey:NPAutoHideTabsDefaultsKey];
     NPSettingsToggle *reorderTabs = [self switchWithKey:NPDragToReorderTabsDefaultsKey];
     NPSettingsToggle *pinTabs = [self switchWithKey:NPPinTabsDefaultsKey];
     NPSettingsToggle *sidebarTabs = [self switchWithKey:NPShowTabsInSidebarDefaultsKey];
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
-    NPSettingsToggle *customTheme = [self switchWithKey:NPCustomThemeEnabledDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
-    showTabs.toolTip = @"The tab bar still appears when more than one tab is open.";
-    self.topTabSwitches = @[showTabs];
     self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch,
-                             spellCheck, pastedURLs, restore, showTabs, autoHideTabs, reorderTabs, pinTabs, sidebarTabs,
-                             searchNotes, customTheme, kanban];
+                             spellCheck, pastedURLs, restore, autoHideTabs, reorderTabs, pinTabs, sidebarTabs,
+                             searchNotes, kanban];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
 
@@ -1290,7 +1184,6 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
         [NPSettingsSection sectionWithTitle:@"Tabs & Drafts" symbol:@"square.on.square" groups:@[
             SettingsGroup(@"Window & startup", @"rectangle.on.rectangle", @[
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
-                SettingsRow(@"rectangle.topthird.inset.filled", @"Always show the tab bar", @"Keep the top tab bar visible with a single note.", showTabs),
                 SettingsRow(@"rectangle.dashed", @"Automatically hide tabs",
                             @"Rest the pointer at the window edge to peek. Press ⌥⌘T to pin or hide tabs.", autoHideTabs),
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
@@ -1301,7 +1194,6 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
         ]],
         [NPSettingsSection sectionWithTitle:@"Appearance" symbol:@"circle.lefthalf.filled" groups:@[
             SettingsGroup(@"Window & editor", @"textformat", [self appearanceRows]),
-            SettingsGroup(@"Custom Theme", @"paintpalette", [self customThemeRowsWithSwitch:customTheme]),
             SettingsGroup(@"Editor Transparency", @"circle.dotted", @[[self editorTransparencyRow]]),
         ]],
         [NPSettingsSection sectionWithTitle:@"Updates" symbol:@"arrow.down.circle" groups:@[
@@ -1317,7 +1209,8 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
 
 - (NSArray<NPSettingsRow *> *)appearanceRows {
     self.themePopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [self.themePopup addItemsWithTitles:@[@"System", @"Light", @"Dark", @"Paper"]];
+    self.themePopup.identifier = NPThemeDefaultsKey;
+    [self.themePopup addItemsWithTitles:@[@"System", @"Light", @"Dark"]];
     self.themePopup.target = self;
     self.themePopup.action = @selector(changeTheme:);
 
@@ -1353,25 +1246,6 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
         SettingsRow(@"circle.lefthalf.filled", @"Theme", @"Choose a window and editor appearance.", self.themePopup),
         fontRow,
         SettingsRow(@"textformat.size", @"Text size", @"Set the size of text in the editor.", textSize),
-    ];
-}
-
-- (NSColorWell *)customThemeColorWellWithKey:(NSString *)key {
-    NSColorWell *well = [NSColorWell colorWellWithStyle:NSColorWellStyleMinimal];
-    if (@available(macOS 14.0, *)) well.supportsAlpha = NO;
-    well.identifier = key;
-    well.target = self;
-    well.action = @selector(changeCustomThemeColor:);
-    return well;
-}
-
-- (NSArray<NPSettingsRow *> *)customThemeRowsWithSwitch:(NPSettingsToggle *)toggle {
-    self.customThemeBackgroundWell = [self customThemeColorWellWithKey:NPCustomThemeBackgroundDefaultsKey];
-    self.customThemeTextWell = [self customThemeColorWellWithKey:NPCustomThemeTextDefaultsKey];
-    return @[
-        SettingsRow(@"paintpalette", @"Use a custom theme", @"Personalize the colors in your notes.", toggle),
-        SettingsRow(@"square.fill", @"Background color", @"Choose the color behind your notes.", self.customThemeBackgroundWell),
-        SettingsRow(@"textformat", @"Text color", @"Notepad may lighten or darken your color for readability.", self.customThemeTextWell),
     ];
 }
 
@@ -1436,11 +1310,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     [self updateFeatureAvailability];
     self.wrapSwitch.state = wordWrap ? NSControlStateValueOn : NSControlStateValueOff;
 
-    NSInteger theme = [self.defaults integerForKey:NPThemeDefaultsKey];
-    NSInteger themeIndex = theme >= NPThemeSystem && theme <= NPThemePaper ? theme : NPThemeSystem;
-    [self.themePopup selectItemAtIndex:themeIndex];
-    self.customThemeBackgroundWell.color = NPCustomThemeBackgroundColor(self.defaults);
-    self.customThemeTextWell.color = NPCustomThemeTextColor(self.defaults);
+    [self.themePopup selectItemAtIndex:NPPreferredTheme(self.defaults)];
     [self displayEditorTransparency:NPEditorTransparency(self.defaults)];
 
     [self refreshFontPicker];
@@ -1484,12 +1354,6 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
 - (void)updateFeatureAvailability {
     self.sortCompletedSwitch.enabled = [self.defaults boolForKey:NPCheckboxesDefaultsKey];
     self.reorderChecklistsSwitch.enabled = self.sortCompletedSwitch.enabled;
-    BOOL showsTopBar = ![self.defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
-    BOOL keepsTabsVisible = ![self.defaults boolForKey:NPAutoHideTabsDefaultsKey];
-    for (NPSettingsToggle *control in self.topTabSwitches) control.enabled = showsTopBar && keepsTabsVisible;
-    BOOL enablesCustomTheme = [self.defaults boolForKey:NPCustomThemeEnabledDefaultsKey];
-    self.customThemeBackgroundWell.enabled = enablesCustomTheme;
-    self.customThemeTextWell.enabled = enablesCustomTheme;
 }
 
 - (void)changeWrap:(NPSettingsToggle *)sender {
@@ -1498,19 +1362,6 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
 
 - (void)changeTheme:(NSPopUpButton *)sender {
     [self.defaults setInteger:sender.indexOfSelectedItem forKey:NPThemeDefaultsKey];
-    self.settingsChanged();
-}
-
-- (void)changeCustomThemeColor:(NSColorWell *)sender {
-    NSColorSpace *space = ThemeRGBColorSpace(sender.color);
-    NSColor *rgb = [sender.color colorUsingColorSpace:space];
-    if (!rgb) return;
-    NSArray<NSNumber *> *components = @[@(rgb.redComponent), @(rgb.greenComponent), @(rgb.blueComponent)];
-    id stored = [space isEqual:NSColorSpace.displayP3ColorSpace] ?
-        @{@"space": NPDisplayP3, @"components": components} : components;
-    [self.defaults setObject:stored forKey:sender.identifier];
-    sender.color = sender == self.customThemeBackgroundWell ?
-        NPCustomThemeBackgroundColor(self.defaults) : NPCustomThemeTextColor(self.defaults);
     self.settingsChanged();
 }
 

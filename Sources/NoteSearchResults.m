@@ -16,13 +16,31 @@
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (_cursorTrackingArea) [self removeTrackingArea:_cursorTrackingArea];
-    _cursorTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
-        options:NSTrackingCursorUpdate | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil];
+    NSTrackingAreaOptions options = NSTrackingCursorUpdate | NSTrackingMouseEnteredAndExited |
+        NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+    _cursorTrackingArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:self userInfo:nil];
     [self addTrackingArea:_cursorTrackingArea];
 }
 
+- (void)updateResultCursorAtWindowPoint:(NSPoint)windowPoint {
+    if (self.isHiddenOrHasHiddenAncestor ||
+        !NSMouseInRect([self convertPoint:windowPoint fromView:nil], self.visibleRect, self.isFlipped)) return;
+    NSView *content = self.window.contentView;
+    NSPoint hitPoint = [content.superview convertPoint:windowPoint fromView:nil];
+    if ([[content hitTest:hitPoint] isDescendantOf:self]) [NSCursor.arrowCursor set];
+}
+
 - (void)cursorUpdate:(NSEvent *)event {
-    [NSCursor.arrowCursor set];
+    [self updateResultCursorAtWindowPoint:event.locationInWindow];
+}
+
+- (void)mouseEntered:(NSEvent *)event {
+    [self updateResultCursorAtWindowPoint:event.locationInWindow];
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    // The field editor can retain its I-beam when AppKit skips a cursor update inside the window.
+    [self updateResultCursorAtWindowPoint:event.locationInWindow];
 }
 
 @end
@@ -129,6 +147,8 @@
     }
 
     NSTextField *label = [NSTextField wrappingLabelWithString:title];
+    // The table opens this match. A selectable label instead installs an I-beam over its text.
+    label.selectable = NO;
     label.attributedStringValue = content;
     label.accessibilityHelp = row.match ? row.group.title : nil;
     if (!row) label.textColor = NSColor.secondaryLabelColor;

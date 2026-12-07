@@ -930,30 +930,24 @@ static void TestSettingsDefaults(void) {
            @"Feature settings default to off.");
     Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
            [defaults integerForKey:NPFontDefaultsKey] == NPFontSystem, @"Appearance defaults to the system.");
-    Expect(![NPSession new].wrapsLines, @"Word wrap is off for a new session.");
+    Expect([NPSession new].wrapsLines, @"Word wrap is on for a new session.");
     Expect([defaults boolForKey:NPRestoreTabsDefaultsKey] &&
            ![defaults persistentDomainForName:suite][NPRestoreTabsDefaultsKey],
            @"Automatic tab restore is on when there is no saved preference.");
     Expect([defaults boolForKey:NPDragToReorderTabsDefaultsKey] &&
            ![defaults persistentDomainForName:suite][NPDragToReorderTabsDefaultsKey],
            @"Tab dragging is on when there is no saved preference.");
-    Expect([defaults boolForKey:NPAlwaysShowTabsDefaultsKey] &&
-           ![defaults persistentDomainForName:suite][NPAlwaysShowTabsDefaultsKey],
-           @"The top tab bar is visible with one tab when there is no saved preference.");
 
     [defaults setBool:NO forKey:NPRestoreTabsDefaultsKey];
     [defaults setBool:NO forKey:NPDragToReorderTabsDefaultsKey];
-    [defaults setBool:NO forKey:NPAlwaysShowTabsDefaultsKey];
     NSUserDefaults *reopened = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NPRegisterSettingsDefaults(reopened);
     Expect(![reopened boolForKey:NPRestoreTabsDefaultsKey] &&
-           ![reopened boolForKey:NPDragToReorderTabsDefaultsKey] &&
-           ![reopened boolForKey:NPAlwaysShowTabsDefaultsKey],
+           ![reopened boolForKey:NPDragToReorderTabsDefaultsKey],
            @"Registering the defaults on relaunch preserves explicit opt-outs.");
     [reopened removePersistentDomainForName:suite];
     Expect([reopened boolForKey:NPRestoreTabsDefaultsKey] &&
-           [reopened boolForKey:NPDragToReorderTabsDefaultsKey] &&
-           [reopened boolForKey:NPAlwaysShowTabsDefaultsKey],
+           [reopened boolForKey:NPDragToReorderTabsDefaultsKey],
            @"Removing saved preferences restores the defaults.");
     puts("PASS settings defaults");
 }
@@ -1295,12 +1289,14 @@ static void TestSessionRoundTrip(void) {
     note.dirty = YES;
     note.selection = NSMakeRange(4, 5);
     note.formatting = @{@"blocks": @[@[@0, @(note.text.length), @(NPBlockHeading1)]]};
+    session.wrapsLines = NO;
     [session.notes addObject:note];
     session.selectedID = note.identifier;
     NSError *error = nil;
     Expect([session writeToURL:url error:&error], [NSString stringWithFormat:@"A draft session can be written atomically (%@).", error]);
     NPSession *loaded = [NPSession loadFromURL:url error:&error];
     Expect(loaded != nil && loaded.notes.count == 1, @"A written session can be restored.");
+    Expect(!loaded.wrapsLines, @"Restoring a session preserves the saved choice to turn off word wrap.");
     NPNote *restored = loaded.notes.firstObject;
     Expect([restored.text isEqualToString:note.text], @"Session restore preserves Unicode draft text.");
     Expect([restored.formatting isEqual:note.formatting], @"Session restore preserves formatting metadata.");
@@ -1618,6 +1614,10 @@ static void TestNoteSearchPopup(void) {
                                                      backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
     NSView *root = window.contentView;
+    NPLiveEditor *noteEditor = [[NPLiveEditor alloc] initWithFrame:root.bounds];
+    noteEditor.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    noteEditor.string = @"An editable note behind the search results.";
+    [root addSubview:noteEditor];
     __block NPNoteSearchMatch *opened;
     NPNoteSearchPopup *popup = [[NPNoteSearchPopup alloc] initWithOpenResult:^(NPNote *note, NPNoteSearchMatch *match) {
         opened = match;
@@ -1667,6 +1667,44 @@ static void TestNoteSearchPopup(void) {
            [resultsScroll isKindOfClass:NSScrollView.class] && !resultsScroll.drawsBackground &&
            !resultsScroll.hidden && NSHeight(resultsScroll.frame) > 260,
            @"Populated search uses a clear scrolling list with one divider under the search field.");
+
+    NSTableView *resultsTable = popup.results.table;
+    NSTableCellView *firstMatch = [resultsTable viewAtColumn:0 row:1 makeIfNecessary:YES];
+    [firstMatch layoutSubtreeIfNeeded];
+    NSRect resultLabelBounds = firstMatch.textField.bounds;
+    NSPoint resultPoint = [firstMatch.textField convertPoint:NSMakePoint(NSMidX(resultLabelBounds), NSMidY(resultLabelBounds))
+                                                     toView:nil];
+    NSPoint resultHitPoint = [root.superview convertPoint:resultPoint fromView:nil];
+    Expect([[root hitTest:resultHitPoint] isDescendantOf:resultsTable],
+           @"Moving over a matching sentence reaches its table row above the editor.");
+    Expect(!firstMatch.textField.isSelectable && firstMatch.textField.currentEditor == nil,
+           @"A matching excerpt does not start its own text editor.");
+
+    [resultsScroll updateTrackingAreas];
+    NSResponder *resultMotionOwner = nil;
+    for (NSTrackingArea *area in resultsScroll.trackingAreas) {
+        if ((area.options & NSTrackingMouseMoved) && area.owner == resultsScroll) resultMotionOwner = area.owner;
+    }
+    NSCursor *previousCursor = NSCursor.currentCursor;
+    [NSCursor.IBeamCursor set];
+    [resultMotionOwner mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:resultPoint modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0]];
+    BOOL resultMotionSetsArrow = NSCursor.currentCursor == NSCursor.arrowCursor;
+    [previousCursor set];
+    Expect(resultMotionSetsArrow, @"Pointer movement over a result switches the field editor's I-beam to the arrow.");
+
+    NSRect queryEditorBounds = queryEditor.bounds;
+    NSPoint queryPoint = [queryEditor convertPoint:NSMakePoint(NSMidX(queryEditorBounds), NSMidY(queryEditorBounds)) toView:nil];
+    NSPoint queryHitPoint = [root.superview convertPoint:queryPoint fromView:nil];
+    Expect(queryEditor && [[root hitTest:queryHitPoint] isDescendantOf:queryEditor],
+           @"Moving back over the search text reaches its native field editor.");
+    [NSCursor.IBeamCursor set];
+    [resultMotionOwner mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:queryPoint modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0]];
+    BOOL fieldKeepsTextCursor = NSCursor.currentCursor == NSCursor.IBeamCursor;
+    [previousCursor set];
+    Expect(fieldKeepsTextCursor, @"Results leave the I-beam alone over the search input.");
+
     [popup.results moveSelectionBy:-1];
     [popup.results openSelectedResult];
     Expect(opened == groups.firstObject.matches.lastObject,
@@ -1681,6 +1719,8 @@ static void TestNoteSearchPopup(void) {
     Expect(NSHeight(popup.searchField.frame) == 36 && NSHeight(popup.results.view.frame) > 50 &&
            NSWidth(popup.results.view.frame) > 250,
            @"A short window keeps the full search field and a usable scroll viewport.");
+    NSPoint narrowResult = [resultsScroll convertPoint:NSMakePoint(NSMidX(resultsScroll.bounds), NSMidY(resultsScroll.bounds))
+                                                toView:root.superview];
 
     [popup.searchField selectText:nil];
     NSText *fieldEditor = popup.searchField.currentEditor;
@@ -1695,6 +1735,10 @@ static void TestNoteSearchPopup(void) {
            @"Clearing search detaches results and leaves only the field and its padding.");
     Expect(window.firstResponder == fieldEditor && popup.searchField.currentEditor == fieldEditor,
            @"Clearing search keeps focus in the same field editor.");
+    [panel removeFromSuperview];
+    [window makeFirstResponder:noteEditor];
+    Expect([[root hitTest:narrowResult] isDescendantOf:noteEditor],
+           @"Dismissing the popup restores the editable note at the former results position.");
     [window makeFirstResponder:nil];
     [window close];
     puts("PASS note search popup");
@@ -1731,22 +1775,12 @@ static void TestKanbanSetting(void) {
     puts("PASS Kanban board setting");
 }
 
-static BOOL IsOpaqueRGBInSpace(NSColor *color, NSColorSpace *space, CGFloat red, CGFloat green, CGFloat blue) {
-    NSColor *rgb = [color colorUsingColorSpace:space];
-    return rgb && fabs(rgb.redComponent - red) < 0.001 && fabs(rgb.greenComponent - green) < 0.001 &&
-           fabs(rgb.blueComponent - blue) < 0.001 && fabs(rgb.alphaComponent - 1) < 0.001;
-}
-
-static BOOL IsOpaqueRGB(NSColor *color, CGFloat red, CGFloat green, CGFloat blue) {
-    return IsOpaqueRGBInSpace(color, NSColorSpace.sRGBColorSpace, red, green, blue);
-}
-
 static void ShowAppearanceSettings(NPSettingsViewController *settings) {
     [settings refreshWithWordWrap:NO];
     SelectSettingsCategory(settings, @"Appearance");
 }
 
-static void TestCustomThemeSettings(void) {
+static void TestAppearanceSettings(void) {
     NSString *suite = [@"org.example.notepad.theme-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NPRegisterSettingsDefaults(defaults);
@@ -1754,118 +1788,68 @@ static void TestCustomThemeSettings(void) {
     NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
         settingsChanged:^{ changes++; } wordWrapChanged:^(BOOL wrap) {}];
     ShowAppearanceSettings(settings);
-    NSButton *toggle = SettingsSwitchInView(settings.view, NPCustomThemeEnabledDefaultsKey);
-    NSColorWell *background = (NSColorWell *)SettingsControlInView(settings.view, NPCustomThemeBackgroundDefaultsKey);
-    NSColorWell *text = (NSColorWell *)SettingsControlInView(settings.view, NPCustomThemeTextDefaultsKey);
+    NSPopUpButton *theme = (NSPopUpButton *)SettingsControlInView(settings.view, NPThemeDefaultsKey);
     NSSlider *transparency = (NSSlider *)SettingsControlInView(settings.view, NPEditorTransparencyDefaultsKey);
-    Expect(toggle && [background isKindOfClass:NSColorWell.class] && [text isKindOfClass:NSColorWell.class] &&
-           [transparency isKindOfClass:NSSlider.class], @"Appearance offers a custom theme switch, two color wells, and a slider.");
-    Expect(toggle.enabled && toggle.state == NSControlStateValueOff && !background.enabled && !text.enabled &&
-           transparency.enabled && ![defaults boolForKey:NPCustomThemeEnabledDefaultsKey] &&
-           transparency.doubleValue == 0 && [transparency.accessibilityValueDescription isEqualToString:@"Opaque"],
-           @"A fresh installation uses its regular theme with the independent transparency slider set to opaque.");
-    NSColor *defaultBackground = NPCustomThemeBackgroundColor(defaults);
-    NSColor *defaultText = NPCustomThemeTextColor(defaults);
+    Expect([theme.itemTitles isEqualToArray:@[@"System", @"Light", @"Dark"]] &&
+           theme.indexOfSelectedItem == NPThemeSystem && NPPreferredTheme(defaults) == NPThemeSystem,
+           @"Appearance defaults to System and offers Light and Dark.");
+    Expect(!SettingsControlInView(settings.view, @"NotepadCustomThemeEnabled") &&
+           !SettingsControlInView(settings.view, @"NotepadCustomThemeBackground") &&
+           !SettingsControlInView(settings.view, @"NotepadCustomThemeText") &&
+           transparency.enabled && transparency.doubleValue == 0 &&
+           [transparency.accessibilityValueDescription isEqualToString:@"Opaque"],
+           @"Appearance offers the independent transparency slider, opaque by default, without custom color controls.");
+
+    [defaults setInteger:3 forKey:NPThemeDefaultsKey];
+    ShowAppearanceSettings(settings);
+    Expect(NPPreferredTheme(defaults) == NPThemeSystem && theme.indexOfSelectedItem == NPThemeSystem,
+           @"A previously saved Paper theme falls back to System in the app and in Settings.");
     transparency.doubleValue = 0.35;
     [transparency sendAction:transparency.action to:transparency.target];
-    Expect(![defaults boolForKey:NPCustomThemeEnabledDefaultsKey] && !background.enabled && !text.enabled &&
-           fabs(NPEditorTransparency(defaults) - 0.35) < 0.001 && changes == 1,
-           @"Changing transparency takes effect with the custom theme off.");
-    toggle.state = NSControlStateValueOn;
-    [toggle sendAction:toggle.action to:toggle.target];
-    Expect([defaults boolForKey:NPCustomThemeEnabledDefaultsKey] && background.enabled &&
-           text.enabled && transparency.enabled && fabs(transparency.doubleValue - 0.35) < 0.001 && changes == 2,
-           @"Enabling the custom theme saves the choice and enables its colors without changing transparency.");
-
-    background.color = [NSColor colorWithSRGBRed:0.125 green:0.25 blue:0.375 alpha:0.5];
-    [background sendAction:background.action to:background.target];
-    Expect(IsOpaqueRGB(NPCustomThemeBackgroundColor(defaults), 0.125, 0.25, 0.375) &&
-           [NPCustomThemeTextColor(defaults) isEqual:defaultText],
-           @"Changing the background stores only its RGB channels and leaves the text color alone.");
-    text.color = [NSColor colorWithSRGBRed:0.875 green:0.75 blue:0.625 alpha:0.75];
-    [text sendAction:text.action to:text.target];
-    Expect(IsOpaqueRGB(NPCustomThemeTextColor(defaults), 0.875, 0.75, 0.625) &&
-           IsOpaqueRGB(NPCustomThemeBackgroundColor(defaults), 0.125, 0.25, 0.375) &&
+    Expect(fabs(NPEditorTransparency(defaults) - 0.35) < 0.001 && changes == 1,
+           @"Changing transparency stores the preference and applies it immediately.");
+    [theme selectItemAtIndex:NPThemeLight];
+    [theme sendAction:theme.action to:theme.target];
+    Expect(NPPreferredTheme(defaults) == NPThemeLight && changes == 2,
+           @"Choosing Light saves and applies the appearance.");
+    [theme selectItemAtIndex:NPThemeDark];
+    [theme sendAction:theme.action to:theme.target];
+    Expect(NPPreferredTheme(defaults) == NPThemeDark && changes == 3 && transparency.enabled &&
            fabs(NPEditorTransparency(defaults) - 0.35) < 0.001,
-           @"Editing the custom palette leaves the saved transparency unchanged.");
-
-    toggle.state = NSControlStateValueOff;
-    [toggle sendAction:toggle.action to:toggle.target];
-    Expect(![defaults boolForKey:NPCustomThemeEnabledDefaultsKey] && !background.enabled && !text.enabled &&
-           transparency.enabled && fabs(NPEditorTransparency(defaults) - 0.35) < 0.001,
-           @"Turning the custom theme off leaves transparency enabled and preserves its level.");
+           @"Choosing Dark keeps the editor transparency preference.");
 
     NSUserDefaults *reopened = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NPRegisterSettingsDefaults(reopened);
     NPSettingsViewController *restored = [[NPSettingsViewController alloc] initWithDefaults:reopened
         settingsChanged:^{} wordWrapChanged:^(BOOL wrap) {}];
     ShowAppearanceSettings(restored);
-    NSButton *restoredToggle = SettingsSwitchInView(restored.view, NPCustomThemeEnabledDefaultsKey);
+    NSPopUpButton *restoredTheme = (NSPopUpButton *)SettingsControlInView(restored.view, NPThemeDefaultsKey);
     NSSlider *restoredTransparency = (NSSlider *)SettingsControlInView(restored.view, NPEditorTransparencyDefaultsKey);
-    Expect(restoredToggle && restoredToggle.state == NSControlStateValueOff &&
-           restoredTransparency.enabled && fabs(restoredTransparency.doubleValue - 0.35) < 0.001,
-           @"Reopening Settings restores the transparency level with the custom theme still off.");
-    restoredToggle.state = NSControlStateValueOn;
-    [restoredToggle sendAction:restoredToggle.action to:restoredToggle.target];
-    NSColorWell *restoredBackground = (NSColorWell *)SettingsControlInView(restored.view, NPCustomThemeBackgroundDefaultsKey);
-    NSColorWell *restoredText = (NSColorWell *)SettingsControlInView(restored.view, NPCustomThemeTextDefaultsKey);
-    Expect(restoredBackground.enabled && restoredText.enabled && restoredTransparency.enabled &&
-           IsOpaqueRGB(restoredBackground.color, 0.125, 0.25, 0.375) &&
-           IsOpaqueRGB(restoredText.color, 0.875, 0.75, 0.625) &&
+    Expect(restoredTheme.indexOfSelectedItem == NPThemeDark && restoredTransparency.enabled &&
            fabs(restoredTransparency.doubleValue - 0.35) < 0.001,
-           @"Re-enabling the theme restores both colors and retains the independent transparency level.");
-    restoredBackground.color = [NSColor colorWithDisplayP3Red:0 green:1 blue:0 alpha:1];
-    [restoredBackground sendAction:restoredBackground.action to:restoredBackground.target];
-    restoredText.color = [NSColor colorWithDisplayP3Red:0.4 green:0.01 blue:0.5 alpha:1];
-    [restoredText sendAction:restoredText.action to:restoredText.target];
-    [restored refreshWithWordWrap:NO];
-    NSColorSpace *p3 = NSColorSpace.displayP3ColorSpace;
-    Expect(IsOpaqueRGBInSpace(restoredBackground.color, p3, 0, 1, 0) &&
-           IsOpaqueRGBInSpace(NPCustomThemeBackgroundColor(reopened), p3, 0, 1, 0) &&
-           IsOpaqueRGBInSpace(restoredText.color, p3, 0.4, 0.01, 0.5) &&
-           IsOpaqueRGBInSpace(NPCustomThemeTextColor(reopened), p3, 0.4, 0.01, 0.5),
-           @"Display P3 background and text picks survive a settings refresh without sRGB clipping.");
+           @"Reopening Settings restores the selected theme and transparency level.");
     restoredTransparency.doubleValue = 0;
     [restoredTransparency sendAction:restoredTransparency.action to:restoredTransparency.target];
     Expect(NPEditorTransparency(reopened) == 0, @"The slider can return the editor background to opaque.");
 
-    [reopened setObject:@[@0.2, @1.2, @0.4] forKey:NPCustomThemeBackgroundDefaultsKey];
-    [reopened setObject:@[@"invalid", @0.3, @0.4] forKey:NPCustomThemeTextDefaultsKey];
     [reopened setObject:@"invalid" forKey:NPEditorTransparencyDefaultsKey];
-    Expect([NPCustomThemeBackgroundColor(reopened) isEqual:defaultBackground] &&
-           [NPCustomThemeTextColor(reopened) isEqual:defaultText] && NPEditorTransparency(reopened) == 0,
-           @"Malformed stored colors and transparency use their safe defaults.");
+    Expect(NPEditorTransparency(reopened) == 0, @"Malformed stored transparency uses the opaque default.");
     [reopened setDouble:-0.2 forKey:NPEditorTransparencyDefaultsKey];
     BOOL clampsLow = NPEditorTransparency(reopened) == 0;
     [reopened setDouble:1.2 forKey:NPEditorTransparencyDefaultsKey];
     Expect(clampsLow && fabs(NPEditorTransparency(reopened) - restoredTransparency.maxValue) < 0.001,
            @"Transparency outside the slider's range is clamped on read.");
     [defaults removePersistentDomainForName:suite];
-    puts("PASS custom theme settings");
-}
-
-static void TestCustomThemeContrast(void) {
-    NSColor *red = [NSColor colorWithSRGBRed:1 green:0 blue:0 alpha:1];
-    NSColor *blue = [NSColor colorWithSRGBRed:0 green:0 blue:1 alpha:1];
-    Expect(IsOpaqueRGB(NPReadableThemeTextColor(red, NSColor.whiteColor, 0), 0.93686, 0, 0),
-           @"Red on white darkens to 4.5:1 and stays red.");
-    Expect(IsOpaqueRGB(NPReadableThemeTextColor(blue, NSColor.blackColor, 0), 0.36684, 0.36684, 1),
-           @"Blue on black lightens to 4.5:1 and stays blue.");
-    Expect(NPReadableThemeTextColor(red, NSColor.blackColor, 0) == red,
-           @"A readable custom color displays exactly as selected.");
-    NSColor *p3Violet = [NSColor colorWithDisplayP3Red:0.4 green:0.01 blue:0.5 alpha:1];
-    NSColor *p3Green = [NSColor colorWithDisplayP3Red:0 green:1 blue:0 alpha:1];
-    Expect(NPReadableThemeTextColor(p3Violet, p3Green, 0) == p3Violet,
-           @"Contrast evaluation keeps an already readable Display P3 color in its original gamut.");
-    puts("PASS custom theme contrast");
+    puts("PASS appearance settings");
 }
 
 static void TestEditorTransparencyMigration(void) {
-    NSString *legacyKey = @"NotepadCustomThemeTransparency";
+    NSString *legacyTransparency = @"NotepadCustomThemeTransparency";
+    NSString *legacyEnabled = @"NotepadCustomThemeEnabled";
     NSString *activeSuite = NSUUID.UUID.UUIDString;
     NSUserDefaults *active = [[NSUserDefaults alloc] initWithSuiteName:activeSuite];
-    [active setBool:YES forKey:NPCustomThemeEnabledDefaultsKey];
-    [active setDouble:0.4 forKey:legacyKey];
+    [active setBool:YES forKey:legacyEnabled];
+    [active setDouble:0.4 forKey:legacyTransparency];
     NPRegisterSettingsDefaults(active);
     Expect(fabs(NPEditorTransparency(active) - 0.4) < 0.001,
            @"Migration retains transparency that was active with the old custom theme.");
@@ -1878,21 +1862,21 @@ static void TestEditorTransparencyMigration(void) {
 
     NSString *inactiveSuite = NSUUID.UUID.UUIDString;
     NSUserDefaults *inactive = [[NSUserDefaults alloc] initWithSuiteName:inactiveSuite];
-    [inactive setBool:NO forKey:NPCustomThemeEnabledDefaultsKey];
-    [inactive setDouble:0.5 forKey:legacyKey];
+    [inactive setBool:NO forKey:legacyEnabled];
+    [inactive setDouble:0.5 forKey:legacyTransparency];
     NPRegisterSettingsDefaults(inactive);
     Expect(NPEditorTransparency(inactive) == 0,
            @"Migration keeps the editor opaque when the old custom theme was off.");
-    [inactive setBool:YES forKey:NPCustomThemeEnabledDefaultsKey];
+    [inactive setBool:YES forKey:legacyEnabled];
     NPRegisterSettingsDefaults(inactive);
     Expect(NPEditorTransparency(inactive) == 0,
-           @"Turning on the custom theme later does not activate an inactive legacy value.");
+           @"A changed legacy flag cannot override the migrated inactive preference.");
     [inactive removePersistentDomainForName:inactiveSuite];
 
     NSString *savedSuite = NSUUID.UUID.UUIDString;
     NSUserDefaults *saved = [[NSUserDefaults alloc] initWithSuiteName:savedSuite];
-    [saved setBool:YES forKey:NPCustomThemeEnabledDefaultsKey];
-    [saved setDouble:0.5 forKey:legacyKey];
+    [saved setBool:YES forKey:legacyEnabled];
+    [saved setDouble:0.5 forKey:legacyTransparency];
     [saved setDouble:0.2 forKey:NPEditorTransparencyDefaultsKey];
     NPRegisterSettingsDefaults(saved);
     Expect(fabs(NPEditorTransparency(saved) - 0.2) < 0.001,
@@ -2005,18 +1989,17 @@ static void TestTabAutoHide(void) {
     NSInteger tabsCategory = [settings.categoryPicker indexOfItemWithTitle:@"Tabs & Drafts"];
     [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:tabsCategory] byExtendingSelection:NO];
     NSButton *autoHide = SettingsSwitchInView(settings.view, NPAutoHideTabsDefaultsKey);
-    NSButton *alwaysShow = SettingsSwitchInView(settings.view, NPAlwaysShowTabsDefaultsKey);
-    Expect(autoHide && autoHide.state == NSControlStateValueOff && alwaysShow.enabled,
+    Expect(autoHide && autoHide.state == NSControlStateValueOff &&
+           !SettingsSwitchInView(settings.view, @"NotepadAlwaysShowTabs"),
            @"Auto-hide is available in Settings and defaults to off.");
     autoHide.state = NSControlStateValueOn;
     [autoHide sendAction:autoHide.action to:autoHide.target];
-    Expect([defaults boolForKey:NPAutoHideTabsDefaultsKey] && !alwaysShow.enabled &&
-           [defaults boolForKey:NPAlwaysShowTabsDefaultsKey] && changes == 1,
-           @"Auto-hide is saved and temporarily disables the existing always-show control.");
+    Expect([defaults boolForKey:NPAutoHideTabsDefaultsKey] && changes == 1,
+           @"Turning on auto-hide saves and applies the preference.");
     autoHide.state = NSControlStateValueOff;
     [autoHide sendAction:autoHide.action to:autoHide.target];
-    Expect(![defaults boolForKey:NPAutoHideTabsDefaultsKey] && alwaysShow.enabled && changes == 2,
-           @"Switching off auto-hide restores the prior top tab setting.");
+    Expect(![defaults boolForKey:NPAutoHideTabsDefaultsKey] && changes == 2,
+           @"Turning off auto-hide saves and applies the preference.");
     [defaults removePersistentDomainForName:suite];
     puts("PASS tab auto-hide");
 }
@@ -2025,7 +2008,6 @@ static void TestTabSidebarSettings(void) {
     NSString *suite = [@"org.example.notepad.sidebar-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
     NPRegisterSettingsDefaults(defaults);
-    [defaults setBool:YES forKey:NPAlwaysShowTabsDefaultsKey];
     [defaults setBool:YES forKey:NPDragToReorderTabsDefaultsKey];
     __block NSUInteger changes = 0;
     NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
@@ -2047,20 +2029,18 @@ static void TestTabSidebarSettings(void) {
     [settings focusSelectedCategory];
     Expect(window.firstResponder == categoryList, @"Wide Settings focuses its category sidebar.");
     NSButton *sidebarSwitch = SettingsSwitchInView(settings.view, NPShowTabsInSidebarDefaultsKey);
-    NSButton *alwaysShow = SettingsSwitchInView(settings.view, NPAlwaysShowTabsDefaultsKey);
     NSButton *reorder = SettingsSwitchInView(settings.view, NPDragToReorderTabsDefaultsKey);
     Expect(sidebarSwitch && sidebarSwitch.state == NSControlStateValueOff,
            @"Tabs & Drafts offers the sidebar switch and starts with it off.");
-    Expect(alwaysShow.enabled && reorder.enabled, @"Top tab bar controls are available by default.");
+    Expect(reorder.enabled, @"Tab reordering is available in the top bar.");
 
     sidebarSwitch.state = NSControlStateValueOn;
     [sidebarSwitch sendAction:sidebarSwitch.action to:sidebarSwitch.target];
     NSUserDefaults *reopened = [[NSUserDefaults alloc] initWithSuiteName:suite];
     Expect([reopened boolForKey:NPShowTabsInSidebarDefaultsKey] && changes == 1,
            @"Selecting the sidebar saves the preference and applies the settings change.");
-    Expect(!alwaysShow.enabled && reorder.enabled && [reopened boolForKey:NPAlwaysShowTabsDefaultsKey] &&
-           [reopened boolForKey:NPDragToReorderTabsDefaultsKey],
-           @"The sidebar keeps drag reordering available and remembers the top tab bar preference.");
+    Expect(reorder.enabled && [reopened boolForKey:NPDragToReorderTabsDefaultsKey],
+           @"The sidebar keeps drag reordering available.");
     [window.contentView layoutSubtreeIfNeeded];
     [window setContentSize:NSMakeSize(723, 480)];
     [window.contentView layoutSubtreeIfNeeded];
@@ -2082,7 +2062,7 @@ static void TestTabSidebarSettings(void) {
             pickerWidth, pickerCenterOffset]);
     [category selectItemWithTitle:@"Appearance"];
     [category sendAction:category.action to:category.target];
-    Expect(SettingsSwitchInView(settings.view, NPCustomThemeEnabledDefaultsKey) != nil,
+    Expect(SettingsControlInView(settings.view, NPThemeDefaultsKey) != nil,
            @"The compact picker opens other Settings categories beside the note sidebar.");
     [category selectItemAtIndex:tabsCategory];
     [category sendAction:category.action to:category.target];
@@ -2097,8 +2077,8 @@ static void TestTabSidebarSettings(void) {
     [sidebarSwitch sendAction:sidebarSwitch.action to:sidebarSwitch.target];
     Expect(![reopened boolForKey:NPShowTabsInSidebarDefaultsKey] && changes == 2,
            @"Switching back to the top bar saves the restored setting.");
-    Expect(alwaysShow.enabled && reorder.enabled && alwaysShow.state == NSControlStateValueOn &&
-           reorder.state == NSControlStateValueOn, @"Returning to the top bar restores the saved controls.");
+    Expect(reorder.enabled && reorder.state == NSControlStateValueOn,
+           @"Returning to the top bar preserves the tab reordering preference.");
     [window.contentView layoutSubtreeIfNeeded];
     Expect(category.hidden && !categoryList.hiddenOrHasHiddenAncestor &&
            categoryList.selectedRow == tabsCategory && window.firstResponder == categoryList,
@@ -2440,6 +2420,14 @@ static void TestSettingsSearch(void) {
     puts("PASS settings search");
 }
 
+static NSTrackingArea *SidebarCursorTrackingArea(NPTabStrip *strip) {
+    NSTrackingAreaOptions options = NSTrackingCursorUpdate | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+    for (NSTrackingArea *area in strip.trackingAreas) {
+        if (area.owner == strip && (area.options & options) == options) return area;
+    }
+    return nil;
+}
+
 static void TestTabSidebarLayout(void) {
     TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 240)
                                                    styleMask:NSWindowStyleMaskTitled
@@ -2486,11 +2474,39 @@ static void TestTabSidebarLayout(void) {
     [strip mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:tabCenter modifierFlags:0
         timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0]];
     Expect(NSCursor.currentCursor == NSCursor.arrowCursor, @"Hovering a sidebar tab resets the editor's insertion cursor.");
+    NPLiveEditor *editorBehindSidebar = [[NPLiveEditor alloc] initWithFrame:window.contentView.bounds];
+    [window.contentView addSubview:editorBehindSidebar positioned:NSWindowBelow relativeTo:strip];
+    NSEvent *cursorEvent = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:tabCenter modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:3 clickCount:0 pressure:0];
+    window.testPointer = tabCenter;
+    strip.animatesPeek = YES;
+    NSView *content = window.contentView;
+    NSPoint hitPoint = [content.superview convertPoint:tabCenter fromView:nil];
+    Expect([[content hitTest:hitPoint] isDescendantOf:editorBehindSidebar] && !SidebarCursorTrackingArea(strip),
+           @"The editor owns the cursor below the moving sidebar.");
+    [NSCursor.IBeamCursor set];
+    strip.animatesPeek = NO;
+    NSCursor *settledCursor = NSCursor.currentCursor;
+    NSTrackingArea *sidebarCursor = SidebarCursorTrackingArea(strip);
+    [NSCursor.IBeamCursor set];
+    [sidebarCursor.owner cursorUpdate:cursorEvent];
+    Expect(sidebarCursor && settledCursor == NSCursor.arrowCursor && NSCursor.currentCursor == NSCursor.arrowCursor,
+           @"A settled sidebar claims the arrow for a stationary pointer and for AppKit cursor updates.");
+
+    strip.hidden = YES;
+    [NSCursor.IBeamCursor set];
+    [strip cursorUpdate:cursorEvent];
+    Expect(!SidebarCursorTrackingArea(strip) && NSCursor.currentCursor == NSCursor.IBeamCursor,
+           @"Hidden sidebar tracking leaves the editor cursor alone.");
+    strip.hidden = NO;
+    Expect(SidebarCursorTrackingArea(strip) != nil, @"Showing the sidebar restores its cursor tracking.");
+    [editorBehindSidebar removeFromSuperview];
     NSView *cover = [[NSView alloc] initWithFrame:[window.contentView convertRect:firstInWindow fromView:nil]];
     [window.contentView addSubview:cover positioned:NSWindowAbove relativeTo:strip];
     [NSCursor.IBeamCursor set];
     [strip mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:tabCenter modifierFlags:0
         timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:2 clickCount:0 pressure:0]];
+    [strip cursorUpdate:cursorEvent];
     Expect(NSCursor.currentCursor == NSCursor.IBeamCursor, @"A popup covering a sidebar tab keeps its own cursor.");
     [cover removeFromSuperview];
     NSPoint gripCenter = [strip convertPoint:NSMakePoint(NSMaxX(strip.bounds) - 6, NSMidY(strip.bounds)) toView:nil];
@@ -3304,8 +3320,7 @@ int main(void) {
         TestNoteSearchResults();
         TestNoteSearchPopup();
         TestKanbanSetting();
-        TestCustomThemeSettings();
-        TestCustomThemeContrast();
+        TestAppearanceSettings();
         TestEditorTransparencyMigration();
         TestSpellCheckingLifecycle();
         TestChecklistDragSetting();

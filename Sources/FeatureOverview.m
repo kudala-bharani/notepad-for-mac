@@ -123,7 +123,7 @@ static void CenterOverviewColumn(NSView *column, NSView *container) {
         OverviewRow(@"sidebar.left", @"Set up your tabs",
                     @"In Settings → Tabs & Drafts, enable the sidebar, tab reordering, or Search across notes to find text in open tabs with ⌘F."),
         OverviewRow(@"paintpalette", @"Make it yours",
-                    @"In Settings → Appearance, choose a theme, font, text size, custom colors, or editor transparency."),
+                    @"In Settings → Appearance, choose a theme and font, or adjust the text size and editor transparency."),
         OverviewRow(@"arrow.down.circle", @"Get updates",
                     @"Notepad checks for updates by default. You can change this in Settings → Updates."),
     ], 18);
