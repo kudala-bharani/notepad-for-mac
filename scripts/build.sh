@@ -115,6 +115,7 @@ swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swi
     "${project_directory}/Sources/KanbanBoard.m" "${project_directory}/Sources/KanbanView.m" \
     "${project_directory}/Sources/NoteSearch.m" "${project_directory}/Sources/NoteSearchResults.m" \
     "${project_directory}/Sources/NoteSearchPopup.m" \
+    "${project_directory}/Sources/WindowCursor.m" \
     "${project_directory}/Sources/FeatureOverview.m" \
     "${project_directory}/Sources/ReleaseNotes.m" \
     "$chrome_build/NotepadChrome.o" -L /usr/lib/swift -L "$swift_libraries" \

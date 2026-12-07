@@ -11,6 +11,7 @@
 #import "KanbanView.h"
 #import "SessionStore.h"
 #import "TabStrip.h"
+#import "WindowCursor.h"
 #import "NotepadChrome-Swift.h"
 #import <QuartzCore/CAAnimation.h>
 #import <QuartzCore/CALayer.h>
@@ -59,6 +60,19 @@
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
     self.needsDisplay = YES;
+}
+@end
+
+@interface NPUpdateButton : NSButton <NPArrowCursorRegion>
+@end
+
+@implementation NPUpdateButton
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    NSRect rect = self.visibleRect;
+    if (!self.isHiddenOrHasHiddenAncestor && !NSIsEmptyRect(rect)) {
+        [self addCursorRect:rect cursor:NSCursor.arrowCursor];
+    }
 }
 @end
 
@@ -722,9 +736,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
     NSRect initialContent = NSMakeRect(0, 0, 760, 530);
     NSRect initialFrame = [NSWindow frameRectForContentRect:initialContent styleMask:titledStyle];
-    self.window = [[NSWindow alloc] initWithContentRect:initialContent
+    self.window = [[NPWindow alloc] initWithContentRect:initialContent
                                              styleMask:titledStyle | NSWindowStyleMaskFullSizeContentView
                                                backing:NSBackingStoreBuffered defer:NO];
+    self.window.acceptsMouseMovedEvents = YES;
     [self.window setFrame:initialFrame display:NO];
     self.window.title = @"Notepad";
     self.window.titleVisibility = NSWindowTitleHidden;
@@ -1354,9 +1369,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
     NSString *label = [NSString stringWithFormat:@"Show Notepad %@ update", update.displayVersionString];
     if (!self.updateButton) {
-        NSButton *button = IconButton(@"arrow.down.circle.fill", label, self.updaterController, @selector(checkForUpdates:));
+        NSImage *image = [NSImage imageWithSystemSymbolName:@"arrow.down.circle.fill" accessibilityDescription:label];
         NSImageSymbolConfiguration *symbol = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightSemibold];
-        button.image = [button.image imageWithSymbolConfiguration:symbol];
+        NSButton *button = [NPUpdateButton buttonWithImage:[image imageWithSymbolConfiguration:symbol]
+                                                  target:self.updaterController action:@selector(checkForUpdates:)];
+        button.bordered = NO;
         button.image.template = YES;
         button.contentTintColor = NSColor.systemBlueColor;
         button.accessibilityIdentifier = @"NotepadUpdateButton";

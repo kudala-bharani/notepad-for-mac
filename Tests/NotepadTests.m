@@ -14,6 +14,7 @@
 #import "SessionStore.h"
 #import "TabStrip.h"
 #import "TaskListEditing.h"
+#import "WindowCursor.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +53,13 @@ static void Expect(BOOL condition, NSString *message) {
 
 @interface NPNoteSearchResults (ResultTests)
 @property (nonatomic, readonly) NSTableView *table;
+@end
+
+@interface SearchCursorTestWindow : NPWindow
+@end
+
+@implementation SearchCursorTestWindow
+- (BOOL)isKeyWindow { return YES; }
 @end
 
 @interface NPTabStrip (TabReorderingTests)
@@ -526,6 +534,12 @@ static NSEvent *EditorPointerEvent(NPLiveEditor *editor, NSEventType type, NSPoi
                           eventNumber:0 clickCount:type == NSEventTypeLeftMouseDown ? 1 : 0 pressure:0];
 }
 
+@interface CursorOverlayTestView : NSView <NPArrowCursorRegion>
+@end
+
+@implementation CursorOverlayTestView
+@end
+
 static void TestCheckboxCursors(CheckboxCursorTestEditor *editor) {
     [editor configureMarkdownEnabled:NO checkboxesEnabled:YES sortCompletedTasks:NO];
     Load(editor, @"Buy milk", NPBlockTaskUnchecked, 0);
@@ -541,6 +555,19 @@ static void TestCheckboxCursors(CheckboxCursorTestEditor *editor) {
 
     NSCursor *originalCursor = NSCursor.currentCursor;
     NSPoint unchecked = NSMakePoint(NSMidX(box), NSMidY(box));
+    NSView *content = editor.window.contentView;
+    CursorOverlayTestView *overlay = [[CursorOverlayTestView alloc]
+        initWithFrame:[editor convertRect:NSInsetRect(box, -2, -2) toView:content]];
+    [content addSubview:overlay positioned:NSWindowAbove relativeTo:nil];
+    NSEvent *coveredMouseMove = EditorPointerEvent(editor, NSEventTypeMouseMoved, unchecked);
+    Expect(NPWindowPointUsesArrowCursor(editor.window, coveredMouseMove.locationInWindow),
+           @"A foreground control owns the cursor above the editor.");
+    [NSCursor.crosshairCursor set];
+    [editor cursorUpdate:coveredMouseMove];
+    [editor mouseMoved:coveredMouseMove];
+    Expect(NSCursor.currentCursor == NSCursor.crosshairCursor, @"Late editor cursor events leave the foreground cursor alone.");
+    [overlay removeFromSuperview];
+
     [NSCursor.IBeamCursor set];
     [editor mouseMoved:EditorPointerEvent(editor, NSEventTypeMouseMoved, unchecked)];
     Expect(NSCursor.currentCursor == NSCursor.arrowCursor, @"Moving over an unchecked box sets the arrow cursor.");
@@ -1121,22 +1148,6 @@ static void TestNoteSearchResults(void) {
     [results showGroups:groups];
     [results moveSelectionBy:-1];
     NSScrollView *scroll = table.enclosingScrollView;
-    [scroll updateTrackingAreas];
-    NSTrackingAreaOptions cursorOptions = NSTrackingCursorUpdate | NSTrackingInVisibleRect;
-    BOOL hasResultCursorArea = NO;
-    for (NSTrackingArea *area in scroll.trackingAreas) {
-        if (area.owner == scroll && (area.options & cursorOptions) == cursorOptions) hasResultCursorArea = YES;
-    }
-    NSCursor *previousCursor = NSCursor.currentCursor;
-    [NSCursor.IBeamCursor set];
-    NSPoint overResults = [scroll convertPoint:NSMakePoint(NSMidX(scroll.bounds), NSMidY(scroll.bounds)) toView:nil];
-    NSEvent *cursorEvent = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:overResults modifierFlags:0
-        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0];
-    [scroll cursorUpdate:cursorEvent];
-    BOOL usesArrowCursor = NSCursor.currentCursor == NSCursor.arrowCursor;
-    [previousCursor set];
-    Expect(hasResultCursorArea && usesArrowCursor,
-           @"The results viewport replaces a lingering I-beam with an arrow over results.");
     Expect(scroll.hasVerticalScroller && scroll.verticalScroller.controlSize == NSControlSizeSmall && scroll.autohidesScrollers,
            @"Search results use the same thin, automatically hidden scrollbar as the note editor.");
     NSRect selectedFrame = [table rectOfRow:table.selectedRow];
@@ -1609,10 +1620,11 @@ static void TestFeatureOverview(void) {
 }
 
 static void TestNoteSearchPopup(void) {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 780, 540)
-                                                   styleMask:NSWindowStyleMaskTitled
-                                                     backing:NSBackingStoreBuffered defer:NO];
+    NSWindow *window = [[SearchCursorTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 780, 540)
+                                                                styleMask:NSWindowStyleMaskTitled
+                                                                  backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
+    window.acceptsMouseMovedEvents = YES;
     NSView *root = window.contentView;
     NPLiveEditor *noteEditor = [[NPLiveEditor alloc] initWithFrame:root.bounds];
     noteEditor.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -1680,18 +1692,19 @@ static void TestNoteSearchPopup(void) {
     Expect(!firstMatch.textField.isSelectable && firstMatch.textField.currentEditor == nil,
            @"A matching excerpt does not start its own text editor.");
 
-    [resultsScroll updateTrackingAreas];
-    NSResponder *resultMotionOwner = nil;
-    for (NSTrackingArea *area in resultsScroll.trackingAreas) {
-        if ((area.options & NSTrackingMouseMoved) && area.owner == resultsScroll) resultMotionOwner = area.owner;
-    }
     NSCursor *previousCursor = NSCursor.currentCursor;
     [NSCursor.IBeamCursor set];
-    [resultMotionOwner mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:resultPoint modifierFlags:0
+    [window sendEvent:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:resultPoint modifierFlags:0
         timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0]];
     BOOL resultMotionSetsArrow = NSCursor.currentCursor == NSCursor.arrowCursor;
     [previousCursor set];
-    Expect(resultMotionSetsArrow, @"Pointer movement over a result switches the field editor's I-beam to the arrow.");
+    Expect(resultMotionSetsArrow, @"AppKit window dispatch replaces the field editor's I-beam when moving over a result.");
+
+    NSPoint coverCenter = [root convertPoint:resultPoint fromView:nil];
+    NSView *cover = [[NSView alloc] initWithFrame:NSMakeRect(coverCenter.x - 10, coverCenter.y - 10, 20, 20)];
+    [root addSubview:cover positioned:NSWindowAbove relativeTo:panel];
+    Expect(!NPWindowPointUsesArrowCursor(window, resultPoint), @"A covered result leaves cursor ownership with the foreground view.");
+    [cover removeFromSuperview];
 
     NSRect queryEditorBounds = queryEditor.bounds;
     NSPoint queryPoint = [queryEditor convertPoint:NSMakePoint(NSMidX(queryEditorBounds), NSMidY(queryEditorBounds)) toView:nil];
@@ -1699,7 +1712,7 @@ static void TestNoteSearchPopup(void) {
     Expect(queryEditor && [[root hitTest:queryHitPoint] isDescendantOf:queryEditor],
            @"Moving back over the search text reaches its native field editor.");
     [NSCursor.IBeamCursor set];
-    [resultMotionOwner mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:queryPoint modifierFlags:0
+    [window sendEvent:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:queryPoint modifierFlags:0
         timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0]];
     BOOL fieldKeepsTextCursor = NSCursor.currentCursor == NSCursor.IBeamCursor;
     [previousCursor set];
@@ -1737,7 +1750,8 @@ static void TestNoteSearchPopup(void) {
            @"Clearing search keeps focus in the same field editor.");
     [panel removeFromSuperview];
     [window makeFirstResponder:noteEditor];
-    Expect([[root hitTest:narrowResult] isDescendantOf:noteEditor],
+    NSPoint dismissedResult = [root.superview convertPoint:narrowResult toView:nil];
+    Expect([[root hitTest:narrowResult] isDescendantOf:noteEditor] && !NPWindowPointUsesArrowCursor(window, dismissedResult),
            @"Dismissing the popup restores the editable note at the former results position.");
     [window makeFirstResponder:nil];
     [window close];
