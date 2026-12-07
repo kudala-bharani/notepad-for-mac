@@ -229,7 +229,6 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSMenuItem *keepTabsVisibleItem;
 @property (nonatomic) BOOL keepsTabsVisible;
 @property (nonatomic, strong) NPTabStrip *tabStrip;
-@property (nonatomic, strong) NSLayoutConstraint *tabStripHeight;
 @property (nonatomic, strong) NSLayoutConstraint *sidebarWidth;
 @property (nonatomic, strong) NSLayoutConstraint *sidebarWidthLimit;
 @property (nonatomic, strong) NSLayoutConstraint *sidebarGripCenter;
@@ -263,9 +262,6 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSMenuItem *taskDivider;
 @property (nonatomic, strong) NSMenuItem *pasteMarkdownItem;
 @property (nonatomic) NPTheme theme;
-@property (nonatomic, strong) NSColor *customEditorBackground;
-@property (nonatomic, strong) NSColor *customEditorInk;
-@property (nonatomic, strong) NSColor *customEditorDisplayInk;
 @property (nonatomic) CGFloat editorTransparency;
 @property (nonatomic) CGFloat editorTextSize;
 @property (nonatomic) BOOL markdownEnabled;
@@ -273,7 +269,6 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic) BOOL sortsCompletedTasks;
 @property (nonatomic) BOOL reordersChecklistItems;
 @property (nonatomic) BOOL restoresTabs;
-@property (nonatomic) BOOL alwaysShowsTabs;
 @property (nonatomic) BOOL autoHidesTabs;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL dragToReorderTabs;
@@ -591,27 +586,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)readSettings {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    NSInteger savedTheme = [defaults integerForKey:NPThemeDefaultsKey];
-    self.theme = savedTheme >= NPThemeSystem && savedTheme <= NPThemePaper ? (NPTheme)savedTheme : NPThemeSystem;
-    BOOL customTheme = [defaults boolForKey:NPCustomThemeEnabledDefaultsKey];
-    NSColor *canvas = customTheme ? NPCustomThemeBackgroundColor(defaults) : nil;
-    NSColor *ink = customTheme ? NPCustomThemeTextColor(defaults) : nil;
-    CGFloat transparency = NPEditorTransparency(defaults);
-    BOOL sameCanvas = self.customEditorBackground == canvas || [self.customEditorBackground isEqual:canvas];
-    BOOL sameInk = self.customEditorInk == ink || [self.customEditorInk isEqual:ink];
-    if (!sameCanvas || !sameInk || self.editorTransparency != transparency) {
-        self.customEditorBackground = canvas;
-        self.customEditorInk = ink;
-        self.editorTransparency = transparency;
-        self.customEditorDisplayInk = NPReadableThemeTextColor(ink, canvas, transparency);
-    }
+    self.theme = NPPreferredTheme(defaults);
+    self.editorTransparency = NPEditorTransparency(defaults);
     self.editorTextSize = NPConstrainEditorTextSize([defaults doubleForKey:NPTextSizeDefaultsKey]);
     self.markdownEnabled = [defaults boolForKey:NPMarkdownDefaultsKey];
     self.checkboxesEnabled = [defaults boolForKey:NPCheckboxesDefaultsKey];
     self.sortsCompletedTasks = [defaults boolForKey:NPSortCompletedDefaultsKey];
     self.reordersChecklistItems = [defaults boolForKey:NPReorderChecklistItemsDefaultsKey];
     self.restoresTabs = [defaults boolForKey:NPRestoreTabsDefaultsKey];
-    self.alwaysShowsTabs = [defaults boolForKey:NPAlwaysShowTabsDefaultsKey];
     self.autoHidesTabs = [defaults boolForKey:NPAutoHideTabsDefaultsKey];
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
@@ -668,16 +650,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (NSColor *)editorBackground {
-    if (self.theme != NPThemePaper) return NPAppearanceGray(1, 0.11);
-    return [NSColor colorWithSRGBRed:250.0 / 255.0 green:243.0 / 255.0 blue:226.0 / 255.0 alpha:1];
+    return NPAppearanceGray(1, 0.11);
 }
 
 - (NSColor *)toolbarBackground {
-    if (self.theme != NPThemePaper) {
-        BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-        return self.showsTabsInSidebar && !fullscreen ? NPAppearanceGray(0.955, 0.075) : NPAppearanceGray(1, 0.11);
-    }
-    return [NSColor colorWithSRGBRed:241.0 / 255.0 green:232.0 / 255.0 blue:211.0 / 255.0 alpha:1];
+    BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    return self.showsTabsInSidebar && !fullscreen ? NPAppearanceGray(0.955, 0.075) : [self editorBackground];
 }
 
 - (void)applyEditorBackdrop {
@@ -685,8 +663,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.editorMatte.hidden = !translucent;
     self.editorTint.hidden = !translucent;
     if (translucent) {
-        NSColor *canvas = self.customEditorBackground ?: [self editorBackground];
-        [self.editorTint setColor:canvas opacity:1 - self.editorTransparency];
+        [self.editorTint setColor:[self editorBackground] opacity:1 - self.editorTransparency];
     }
     NSColor *ground = [self toolbarBackground];
     self.window.opaque = !translucent;
@@ -695,26 +672,25 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self.tabOverlayBacking setColor:ground opacity:1];
 }
 
-- (void)applyEditorPalette:(NSScrollView *)scroll ink:(NSColor *)ink {
+- (void)applyEditorBackgroundToScrollView:(NSScrollView *)scroll {
     BOOL translucent = self.editorTransparency > 0;
-    NSColor *background = self.customEditorBackground ?: [self editorBackground];
+    NSColor *background = [self editorBackground];
     NPLiveEditor *editor = (NPLiveEditor *)scroll.documentView;
     scroll.backgroundColor = translucent ? NSColor.clearColor : background;
     scroll.drawsBackground = !translucent;
     editor.backgroundColor = background;
     editor.drawsBackground = !translucent;
-    [editor configureThemeTextColor:ink];
 }
 
 - (void)applyTheme {
     NSAppearanceName appearance = nil;
-    if (self.theme == NPThemeLight || self.theme == NPThemePaper) appearance = NSAppearanceNameAqua;
+    if (self.theme == NPThemeLight) appearance = NSAppearanceNameAqua;
     if (self.theme == NPThemeDark) appearance = NSAppearanceNameDarkAqua;
     NSApp.appearance = appearance ? [NSAppearance appearanceNamed:appearance] : nil;
 
     [self applyEditorBackdrop];
     for (NSScrollView *scroll in self.editors.allValues) {
-        [self applyEditorPalette:scroll ink:self.customEditorDisplayInk];
+        [self applyEditorBackgroundToScrollView:scroll];
     }
     [self updateCardOutline];
 }
@@ -854,7 +830,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.saveWarning.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:self.saveWarning];
 
-    self.tabStripHeight = [strip.heightAnchor constraintEqualToConstant:NPChromeHeight];
     self.editorTop = [self.editorHost.topAnchor constraintEqualToAnchor:root.topAnchor];
     self.editorBelowTabs = [self.editorHost.topAnchor constraintEqualToAnchor:strip.bottomAnchor];
     self.editorLeading = [self.editorHost.leadingAnchor constraintEqualToAnchor:root.leadingAnchor];
@@ -864,7 +839,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.topTabLayout = @[
         [strip.topAnchor constraintEqualToAnchor:root.topAnchor],
         [strip.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
-        self.tabStripHeight,
+        [strip.heightAnchor constraintEqualToConstant:NPChromeHeight],
     ];
 
     CGFloat savedWidth = [NSUserDefaults.standardUserDefaults doubleForKey:NPSidebarWidthDefaultsKey];
@@ -993,18 +968,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (fullscreen && sidebar) [self placeUpdateButtonInFullscreenSidebarTitlebar];
     else [self placeUpdateButtonInWindowChrome];
 
-    BOOL showsTabs = sidebar || self.searchAcrossNotes || self.alwaysShowsTabs || self.settingsTab ||
-                     self.kanbanTab || self.session.notes.count > 1 ||
-                     (self.pinsTabs && self.session.notes.firstObject.pinned);
     BOOL newlyFolding = self.autoHidesTabs && !self.tabRevealTrackingArea;
     if (!self.autoHidesTabs || self.keepsTabsVisible) {
-        [self setTabNavigationVisible:self.autoHidesTabs || showsTabs];
+        [self setTabNavigationVisible:YES];
     } else if (newlyFolding) {
         [self setTabNavigationVisible:NO];
     }
-    BOOL reservesBandForUpdate = fullscreen && !sidebar && self.updateButton != nil;
-    self.tabStripHeight.constant = fullscreen && !self.autoHidesTabs && !showsTabs && !reservesBandForUpdate
-        ? 0 : NPChromeHeight;
     [self updateEditorTabInsets];
     [self configureTabRevealTracking];
     if (self.autoHidesTabs && !self.keepsTabsVisible) {
@@ -1070,8 +1039,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     for (NSView *view in @[self.tabStrip, self.sidebarGrip]) {
         [view.layer removeAnimationForKey:NPTabPeekAnimationKey];
     }
-    self.tabStrip.animatesPeek = NO;
+    // Restore the grip's hit region before refreshing the tab cursor under a stationary pointer.
     self.sidebarGrip.animatesPeek = NO;
+    self.tabStrip.animatesPeek = NO;
     [self updateFoldedWindowControls];
 }
 
@@ -1490,7 +1460,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [text loadDocument:document trailingBlock:trailingBlock listLevel:trailingListLevel];
     note.formatting = [text formattingSnapshot];
     scroll.documentView = text;
-    [self applyEditorPalette:scroll ink:self.customEditorDisplayInk];
+    [self applyEditorBackgroundToScrollView:scroll];
     [self applyWrappingToEditor:scroll];
     [text setSelectedRange:note.selection];
     [text refreshTypingAttributes];

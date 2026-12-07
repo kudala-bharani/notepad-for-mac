@@ -117,6 +117,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     NPSearchQuietFace *_newTabFace;
     BOOL _pointerInStrip;
     NSTrackingArea *_pointerTracking;
+    NSTrackingArea *_sidebarCursorTracking;
     __weak NSButton *_hoveredAction;
     __weak NSView *_hoveredTab;
     NSEvent *_windowDragPress;
@@ -221,6 +222,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     _showsTabsInSidebar = showsTabsInSidebar;
     _scroller.hasVerticalScroller = showsTabsInSidebar;
     _searchButton.image = NoteSearchIcon(showsTabsInSidebar);
+    [self updateSidebarCursorTracking];
     [self invalidateIntrinsicContentSize];
     [self fitTabs];
 }
@@ -648,6 +650,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    [self updateSidebarCursorTracking];
     [self refreshPointerAppearance];
 }
 
@@ -664,7 +667,22 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
             owner:self userInfo:nil];
         [self addTrackingArea:_pointerTracking];
     }
+    [self updateSidebarCursorTracking];
     [self refreshPointerAppearance];
+}
+
+- (void)updateSidebarCursorTracking {
+    BOOL active = self.window && self.showsTabsInSidebar && !self.animatesPeek && !self.isHiddenOrHasHiddenAncestor;
+    if (active && !_sidebarCursorTracking) {
+        // The editor overlaps a peeking sidebar. Register native cursor updates separately
+        // from the always-active hover tracker used to protect the title-bar drag region.
+        _sidebarCursorTracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+            options:NSTrackingCursorUpdate | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect owner:self userInfo:nil];
+        [self addTrackingArea:_sidebarCursorTracking];
+    } else if (!active && _sidebarCursorTracking) {
+        [self removeTrackingArea:_sidebarCursorTracking];
+        _sidebarCursorTracking = nil;
+    }
 }
 
 - (void)pointerGeometryChanged:(NSNotification *)notification {
@@ -781,6 +799,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 - (void)setAnimatesPeek:(BOOL)animatesPeek {
     if (_animatesPeek == animatesPeek) return;
     _animatesPeek = animatesPeek;
+    [self updateSidebarCursorTracking];
     [self.window invalidateCursorRectsForView:self];
     [self refreshPointerAppearance];
 }
@@ -795,6 +814,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 - (void)setHidden:(BOOL)hidden {
     if (self.hidden == hidden) return;
     [super setHidden:hidden];
+    [self updateSidebarCursorTracking];
     [self refreshPointerAppearance];
 }
 
@@ -804,6 +824,11 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
         [self setWindowHeldForTabDrag:NO];
         [self clearPointerAppearance];
     }
+}
+
+- (void)cursorUpdate:(NSEvent *)event {
+    if (self.showsTabsInSidebar) [self updatePointerAtWindowPoint:event.locationInWindow];
+    else [super cursorUpdate:event];
 }
 
 - (void)mouseEntered:(NSEvent *)event { [self updatePointerAtWindowPoint:event.locationInWindow]; }

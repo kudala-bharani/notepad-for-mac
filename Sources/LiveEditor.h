@@ -21,7 +21,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)hasTaskAtSelection;
 - (void)toggleTaskAtSelection;
 - (void)configureTextSize:(CGFloat)size fontName:(nullable NSString *)fontName;
-- (void)configureThemeTextColor:(nullable NSColor *)color;
 - (void)pasteAsMarkdown:(id)sender;
 @end
 
