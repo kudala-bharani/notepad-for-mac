@@ -169,7 +169,7 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
         _searchButton.imagePosition = NSImageOnly;
         _searchButton.bordered = NO;
         _searchButton.accessibilityLabel = @"Search across notes";
-        _searchButton.toolTip = @"Search across notes (⇧⌘F)";
+        _searchButton.toolTip = @"Search across notes (⌘F)";
         _searchButton.identifier = @"NotepadNoteSearchButton";
         _searchButton.accessibilityIdentifier = _searchButton.identifier;
         _searchButton.hidden = YES;

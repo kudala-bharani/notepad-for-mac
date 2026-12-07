@@ -1295,7 +1295,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                             @"Rest the pointer at the window edge to peek. Press ⌥⌘T to pin or hide tabs.", autoHideTabs),
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"pin", @"Pinned tabs", @"Keep pinned notes at the start of the tab bar or sidebar.", pinTabs),
-                SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⇧⌘F.", searchNotes),
+                SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⌘F.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
             ]),
         ]],

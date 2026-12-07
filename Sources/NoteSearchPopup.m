@@ -9,13 +9,63 @@
     // Keep the search and cancel controls without drawing a second panel outline.
     [self drawInteriorWithFrame:frame inView:controlView];
 }
+
+- (NSRect)searchTextRectForBounds:(NSRect)bounds {
+    NSRect text = [super searchTextRectForBounds:bounds];
+    // Keep the field editor clear of the hint at the trailing end of the search field.
+    text.size.width = MAX(0, MIN(NSWidth(text), NSMaxX(bounds) - 30 - NSMinX(text)));
+    return text;
+}
+@end
+
+@interface NPNoteSearchShortcutHint : NSTextField
+@end
+
+@implementation NPNoteSearchShortcutHint
+- (NSView *)hitTest:(NSPoint)point { return nil; }
 @end
 
 @interface NPNoteSearchField : NSSearchField
 @end
 
-@implementation NPNoteSearchField
+@implementation NPNoteSearchField {
+    NSTextField *_shortcutHint;
+}
+
 + (Class)cellClass { return NPNoteSearchFieldCell.class; }
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        _shortcutHint = [[NPNoteSearchShortcutHint alloc] initWithFrame:NSZeroRect];
+        _shortcutHint.stringValue = @"⌘F";
+        _shortcutHint.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
+        _shortcutHint.textColor = NPAppearanceGray(0.45, 0.68);
+        _shortcutHint.bordered = NO;
+        _shortcutHint.drawsBackground = NO;
+        _shortcutHint.editable = NO;
+        _shortcutHint.selectable = NO;
+        _shortcutHint.accessibilityElement = NO;
+        _shortcutHint.identifier = @"NotepadNoteSearchShortcutHint";
+        _shortcutHint.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_shortcutHint];
+        [NSLayoutConstraint activateConstraints:@[
+            [_shortcutHint.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
+            [_shortcutHint.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        ]];
+    }
+    return self;
+}
+
+- (void)setStringValue:(NSString *)value {
+    [super setStringValue:value];
+    _shortcutHint.hidden = value.length != 0;
+}
+
+- (void)textDidChange:(NSNotification *)notification {
+    [super textDidChange:notification];
+    _shortcutHint.hidden = (self.currentEditor.string ?: self.stringValue).length != 0;
+}
 @end
 
 @interface NPNoteSearchPopup ()
