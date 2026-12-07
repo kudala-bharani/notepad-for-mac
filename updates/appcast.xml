@@ -3,29 +3,19 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.8.2</title>
-            <pubDate>Sun, 06 Dec 2026 21:14:32 -0500</pubDate>
-            <sparkle:version>21</sparkle:version>
-            <sparkle:shortVersionString>1.8.2</sparkle:shortVersionString>
+            <title>1.8.3</title>
+            <pubDate>Sun, 06 Dec 2026 21:46:10 -0500</pubDate>
+            <sparkle:version>22</sparkle:version>
+            <sparkle:shortVersionString>1.8.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.2
-
-Notepad has simpler settings and a consistent pointer over clickable search results and sidebar tabs.
-
-### Changed
-
-- **Wrap long lines.** New installations wrap long lines by default and existing sessions keep their saved choice.
-- **Top tab bar.** The bar is available with a single tab. Use **Automatically hide tabs** to tuck it away between uses.
-- **Appearance.** Choose System, Light, or Dark. Paper and custom colors have been removed. Editor transparency remains available.
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.3
 
 ### Fixed
 
-- **Search result cursor.** The pointer becomes an arrow over note search results.
-- **Sidebar cursor.** Tabs show an arrow after the sidebar slides in on hover.
-
-The notarized universal disk image supports Apple silicon and Intel Macs running macOS 13 Ventura or later.
+- **Search across notes.** Hovering over search results shows the arrow. The search field and note editor keep their text cursors.
+- **Update button.** Hovering over the download icon shows the arrow, including in the fullscreen title bar.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.2-preview/Notepad-1.8.2.dmg" length="3366027" type="application/octet-stream" sparkle:edSignature="ePJz1wGl4Ez4O5WPtBRYzFv+L6N1USr0CQHfDtxr+bmG9G9uFOFSxYtspI8sdEExbMbp9J4KVsWwPAliQlpyDw=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.3-preview/Notepad-1.8.3.dmg" length="3349335" type="application/octet-stream" sparkle:edSignature="cAqPe2V2rZwzCXzdJOLaH6UFLItrghn3qw2jIDbtfmBq93VOKdJmG5mK9QS8fDseAKfJP/Aq+3pH5tSHpmM0Bw=="/>
         </item>
     </channel>
 </rss>
