@@ -3,32 +3,28 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.8.0</title>
-            <pubDate>Sun, 06 Dec 2026 17:26:16 -0500</pubDate>
-            <sparkle:version>19</sparkle:version>
-            <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
+            <title>1.8.1</title>
+            <pubDate>Sun, 06 Dec 2026 20:34:40 -0500</pubDate>
+            <sparkle:version>20</sparkle:version>
+            <sparkle:shortVersionString>1.8.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.0
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.1
 
-Keep important notes close with optional pinned tabs. The sidebar has more room around its controls, and long notes have a thinner scrollbar.
-
-### Added
-
-- **Pinned tabs.** Turn this on in **Settings → Tabs & Drafts**, then right-click a note tab and choose **Pin Tab**. Pinned notes appear in compact tiles under the sidebar controls or at the left of the top tab bar.
+Note search is easier to open and navigate, and the update button stays aligned with the top tabs.
 
 ### Changed
 
-- **Sidebar spacing.** There is more room below Search and New Tab.
-- **Note scrollbar.** The vertical scrollbar in the editor is thinner.
+- **Search across notes.** With this option enabled, press ⌘F to open note search and ⇧⌘F to find text in the current note. The empty search field shows its ⌘F shortcut.
+- **Search results scrollbar.** The results panel uses the same thinner scrollbar as the note editor.
 
 ### Fixed
 
-- **Sidebar window dragging.** Drag an empty part of the sidebar to move the window.
-- **Update button alignment.** In a regular window, the update button lines up with Search and the window controls.
+- **Search result cursor.** The pointer switches to an arrow over the clickable results.
+- **Update button alignment.** The download icon lines up with Search and the top tab bar in full screen.
 
 The notarized universal disk image supports Apple silicon and Intel Macs running macOS 13 Ventura or later.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.0-preview/Notepad-1.8.0.dmg" length="3346302" type="application/octet-stream" sparkle:edSignature="+oir2L918Mn+308pX2oZXXULJ0YgUSD50g5q+2A1g0ixRgFwwNvm7ZNZSTCqxUDFfiUsztQjxn2+lGDJUyiqBg=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.1-preview/Notepad-1.8.1.dmg" length="3338215" type="application/octet-stream" sparkle:edSignature="wvSHE5i0cnwiZ1lD3INVLbUiQjMnrrB5yWuVjAxEz7LqQNZRw4/hJAqCS3XIRta4kFbpIgLmKi4BRrwYb7tkCg=="/>
         </item>
     </channel>
 </rss>
