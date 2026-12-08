@@ -1464,6 +1464,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSAttributedString *document;
     if (self.markdownEnabled && !note.formatting.count && note.needsMarkdownImport) {
         // Keep task metadata from the file even when checkbox controls are hidden.
+        note.markdownSource = note.text;
         document = NPDecodeMarkdownWithListLevel(note.text, &trailingBlock, &trailingListLevel);
         note.text = document.string;
         note.needsMarkdownImport = NO;
@@ -2113,6 +2114,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     note.text = text;
     note.formatting = nil;
     note.needsMarkdownImport = NPPathUsesMarkdown(note.filePath);
+    note.markdownSource = nil;
     note.selection = NSMakeRange(MIN(note.selection.location, text.length), 0);
     if (existingNote) {
         if (self.visibleNote == note) [self.window makeFirstResponder:nil];
@@ -2182,7 +2184,16 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (markdownFile && (NPHasMarkdownFormatting(note.formatting) || !preservesMarkdownSource)) {
         NPBlockStyle trailing = NPBlockBody;
         NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, &trailing);
-        content = NPEncodeMarkdownWithOptions(document, trailing, SavedListLevel(note.formatting), preservesMarkdownSource);
+        NSString *originalSource = note.markdownSource;
+        if (!originalSource && !preservesMarkdownSource && NPPathUsesMarkdown(note.filePath)) {
+            // Older sessions have no saved source. Only borrow it from the file version recorded by the session.
+            NSURL *openedFile = [NSURL fileURLWithPath:note.filePath];
+            if ([note.fileModificationDate isEqualToDate:FileModificationDate(openedFile)]) {
+                originalSource = [NSString stringWithContentsOfURL:openedFile encoding:note.fileEncoding error:NULL];
+            }
+        }
+        content = NPEncodeMarkdownPreservingSource(document, trailing, SavedListLevel(note.formatting),
+                                                   preservesMarkdownSource, originalSource);
     }
     if (![content writeToURL:url atomically:YES encoding:note.fileEncoding error:&error]) {
         [self showError:error title:@"Couldn’t save the text file."];
@@ -2190,6 +2201,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     note.filePath = url.path;
     note.needsMarkdownImport = markdownFile && preservesMarkdownSource;
+    note.markdownSource = markdownFile && !preservesMarkdownSource ? content : nil;
     note.dirty = NO;
     note.fileModificationDate = FileModificationDate(url);
     [self.tabViews[note.identifier] displayNote:note selected:note == self.visibleNote];

@@ -942,6 +942,64 @@ static void TestMarkdownAndSnapshots(void) {
     puts("PASS Markdown and formatting snapshots");
 }
 
+
+static void TestMarkdownSourcePreservedOnSave(void) {
+    NSString *original = @"# Heading\n\n***\n\n**bold with *italics***\n\n10. First\n11. Second\n\n"
+                         @"```swift\nlet a = 1\n```\n```swift\nlet b = 2\n```\n\nClosing **line**";
+    NPBlockStyle trailing;
+    NSUInteger level;
+    NSMutableAttributedString *edited = NPDecodeMarkdownWithListLevel(original, &trailing, &level);
+    [edited appendAttributedString:[[NSAttributedString alloc] initWithString:@"\nAdded line.\n"]];
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, original)
+            isEqualToString:[original stringByAppendingString:@"\nAdded line.\n"]],
+           @"An appended paragraph preserves the original divider, emphasis, numbering, and adjacent fences.");
+
+    NSRange heading = [edited.string rangeOfString:@"Heading"];
+    NSRange numbered = [edited.string rangeOfString:@"Second"];
+    [edited replaceCharactersInRange:numbered withString:@"Changed task"];
+    [edited replaceCharactersInRange:heading withString:@"New heading"];
+    NSString *expected = [original stringByReplacingOccurrencesOfString:@"Heading" withString:@"New heading"];
+    expected = [expected stringByReplacingOccurrencesOfString:@"Second" withString:@"Changed task"];
+    expected = [expected stringByAppendingString:@"\nAdded line.\n"];
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, original) isEqualToString:expected],
+           @"Disjoint edits regenerate the affected paragraphs and preserve the original Markdown between them.");
+
+    NSRange firstFence = [edited.string rangeOfString:@"let a = 1"];
+    [edited replaceCharactersInRange:firstFence withString:@"let a = 3"];
+    expected = [expected stringByReplacingOccurrencesOfString:@"let a = 1" withString:@"let a = 3"];
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, original) isEqualToString:expected],
+           @"Regenerating one code block does not absorb a neighboring unchanged block in the same language.");
+
+    NSString *fenceAtEnd = @"~~~\r\nexample\r\n~~~";
+    edited = NPDecodeMarkdownWithListLevel(fenceAtEnd, &trailing, &level);
+    [edited appendAttributedString:[[NSAttributedString alloc] initWithString:@"Another paragraph"]];
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, fenceAtEnd)
+            isEqualToString:[fenceAtEnd stringByAppendingString:@"\r\nAnother paragraph"]],
+           @"Preserving an end-of-file fence adds a separator before newly appended text.");
+
+    NPSession *session = [NPSession new];
+    NPNote *note = [NPNote new];
+    note.filePath = @"/tmp/sample.md";
+    note.text = edited.string;
+    note.formatting = NPFormattingSnapshot(edited, trailing);
+    note.markdownSource = fenceAtEnd;
+    note.dirty = YES;
+    [session.notes addObject:note];
+    NSURL *directory = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]
+                                 isDirectory:YES];
+    NSURL *url = [directory URLByAppendingPathComponent:@"session.json"];
+    Expect([session writeToURL:url error:NULL], @"The session saves an edited Markdown note.");
+    NPNote *reopened = [NPSession loadFromURL:url error:NULL].notes.firstObject;
+    Expect([reopened.markdownSource isEqualToString:fenceAtEnd],
+           @"The exact original Markdown survives restarting with unsaved edits.");
+    NSAttributedString *restored = NPTextWithFormatting(reopened.text, reopened.formatting, &trailing);
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, reopened.markdownSource)
+            isEqualToString:[fenceAtEnd stringByAppendingString:@"\r\nAnother paragraph"]],
+           @"Saving after restoring the draft preserves the original fence syntax.");
+    [NSFileManager.defaultManager removeItemAtURL:directory error:NULL];
+    puts("PASS Markdown source preservation");
+}
+
 static void TestSettingsDefaults(void) {
     NSString *suite = [@"org.example.notepad.defaults-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -3438,6 +3496,7 @@ int main(void) {
         TestCheckboxCursors(editor);
         TestScrolledCheckboxCursor();
         TestMarkdownAndSnapshots();
+        TestMarkdownSourcePreservedOnSave();
         TestBlankTabReuse();
         TestSessionRoundTrip();
         TestClosedDraftRetention();

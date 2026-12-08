@@ -13,6 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL pinned;
 @property (nonatomic, readonly, getter=isPinnable) BOOL pinnable;
 @property (nonatomic) BOOL needsMarkdownImport;
+@property (nonatomic, copy, nullable) NSString *markdownSource;
 @property (nonatomic, copy, nullable) NSDictionary *formatting;
 @property (nonatomic) NSRange selection;
 

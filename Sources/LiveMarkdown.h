@@ -19,6 +19,8 @@ NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlock
 NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel);
 NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
                                       BOOL preserveLiteralText);
+NSString *NPEncodeMarkdownPreservingSource(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
+                                            BOOL preserveLiteralText, NSString * _Nullable originalSource);
 NPInlineMatch * _Nullable NPMarkdownInlineEndingAt(NSString *line, NSUInteger end);
 
 NS_ASSUME_NONNULL_END
