@@ -2170,7 +2170,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         if (!originalSource && !preservesMarkdownSource && NPPathUsesMarkdown(note.filePath)) {
             // Older sessions have no saved source. Only borrow it from the file version recorded by the session.
             NSURL *openedFile = [NSURL fileURLWithPath:note.filePath];
-            if ([note.fileModificationDate isEqualToDate:FileModificationDate(openedFile)]) {
+            if ([note.fileModificationDate isEqualToDate:NPFileModificationDate(openedFile)]) {
                 originalSource = [NSString stringWithContentsOfURL:openedFile encoding:note.fileEncoding error:NULL];
             }
         }
