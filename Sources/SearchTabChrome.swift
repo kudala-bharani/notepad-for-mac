@@ -93,14 +93,16 @@ private struct TabFace: View {
                 }
                 .padding(.horizontal, 5)
             } else if state.compact {
-                if state.showsClose {
-                    cross
-                } else if let symbol = state.symbol {
-                    utilityIcon(symbol)
-                } else {
-                    title
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 7)
+                HStack(spacing: 0) {
+                    Group {
+                        if let symbol = state.symbol {
+                            utilityIcon(symbol)
+                        } else {
+                            title.padding(.leading, 7)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: state.symbol == nil ? .leading : .center)
+                    if state.showsClose { cross.frame(width: 16) }
                 }
             } else if state.inSidebar {
                 HStack(spacing: 8) {

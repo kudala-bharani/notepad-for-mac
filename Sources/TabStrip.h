@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 
+NSRect NPTabCloseButtonRect(NSRect bounds, BOOL pinned, BOOL compact);
+
 BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealRect,
                               BOOL sidebar, BOOL isVisible, BOOL fullscreen, BOOL atScreenEdge);
 

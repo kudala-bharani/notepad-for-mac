@@ -3424,6 +3424,17 @@ static void TestSidebarWindowDragging(void) {
     puts("PASS sidebar window dragging");
 }
 
+static void TestCompactTabCloseTarget(void) {
+    NSRect tab = NSMakeRect(0, 0, 36, 28);
+    NSPoint center = NSMakePoint(NSMidX(tab), NSMidY(tab));
+    NSRect close = NPTabCloseButtonRect(tab, NO, YES);
+    Expect(NSWidth(close) == 16 && NSMaxX(close) == NSMaxX(tab) && !NSPointInRect(center, close),
+           @"A narrow top tab leaves its center available for selecting and dragging while the trailing edge closes it.");
+    NSRect pinClose = NPTabCloseButtonRect(tab, YES, YES);
+    Expect(NSMinX(pinClose) == NSMinX(tab) && !NSPointInRect(center, pinClose),
+           @"A compact pinned tab keeps a separate center and leading-edge close target.");
+}
+
 static void TestTopTabWindowDragGuard(void) {
     TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 240)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView
@@ -3577,6 +3588,7 @@ int main(void) {
         TestTabHover();
         TestTabDragMotion();
         TestPinnedTabStripLayout();
+        TestCompactTabCloseTarget();
         TestTopTabWindowDragGuard();
         TestSidebarWindowDragging();
         TestTabClickAndDrag(NO);
