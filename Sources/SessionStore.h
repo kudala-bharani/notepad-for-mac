@@ -2,6 +2,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef NS_ENUM(NSInteger, NPFileReadResult) {
+    NPFileReadFailed,
+    NPFileReadUnchanged,
+    NPFileReadUpdated,
+};
+
 @interface NPNote : NSObject
 
 @property (nonatomic, copy) NSString *identifier;
@@ -10,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSDate *fileModificationDate;
 @property (nonatomic, copy, readonly, nullable) NSData *fileContentDigest;
 @property (nonatomic) NSStringEncoding fileEncoding;
+@property (nonatomic) BOOL needsFileRefresh;
 @property (nonatomic) BOOL dirty;
 @property (nonatomic) BOOL pinned;
 @property (nonatomic, readonly, getter=isPinnable) BOOL pinnable;
@@ -20,6 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)recordFileSnapshotWithContents:(NSData *)contents modificationDate:(nullable NSDate *)date;
 - (BOOL)matchesFileSnapshotWithContents:(nullable NSData *)contents modificationDate:(nullable NSDate *)date;
+- (NPFileReadResult)readFileFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
+- (BOOL)refreshFileIfNeeded;
 
 @end
 
@@ -48,5 +57,6 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 BOOL NPPathUsesMarkdown(NSString * _Nullable path);
+NSDate * _Nullable NPFileModificationDate(NSURL *url);
 
 NS_ASSUME_NONNULL_END

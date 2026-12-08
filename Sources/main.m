@@ -91,13 +91,6 @@ static NSUInteger SavedListLevel(NSDictionary *formatting) {
     return MIN(NPMaxListLevel, [value unsignedIntegerValue]);
 }
 
-static NSDate *FileModificationDate(NSURL *url) {
-    id value = nil;
-    [url removeCachedResourceValueForKey:NSURLContentModificationDateKey];
-    [url getResourceValue:&value forKey:NSURLContentModificationDateKey error:NULL];
-    return [value isKindOfClass:NSDate.class] ? value : nil;
-}
-
 static const CGFloat NPChromeHeight = 52;
 static const CGFloat NPUpdateButtonWidth = 44;
 static const CGFloat NPUpdateButtonHeight = 28;
@@ -1424,6 +1417,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (NSScrollView *)editorForNote:(NPNote *)note {
     NSScrollView *scroll = self.editors[note.identifier];
     if (scroll) return scroll;
+    if ([note refreshFileIfNeeded]) [self scheduleSave];
     NSRect rect = self.editorHost.bounds;
     scroll = [[NSScrollView alloc] initWithFrame:rect];
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -1687,6 +1681,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (!note) return;
     [self.session.closedNotes removeLastObject];
     [self.session.notes addObject:note];
+    note.needsFileRefresh = note.filePath != nil && !note.dirty;
     [self selectNote:note];
     [self saveSessionShowingError:NO];
 }
@@ -1850,6 +1845,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [popup clearResults];
         return;
     }
+
+    BOOL refreshedFile = NO;
+    for (NPNote *note in self.session.notes) {
+        if ([note refreshFileIfNeeded]) refreshedFile = YES;
+    }
+    if (refreshedFile) [self scheduleSave];
 
     NSArray<NPNoteSearchGroup *> *groups;
     if (self.markdownEnabled) {
@@ -2087,46 +2088,21 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         }
     }
     NSError *error = nil;
-    NSDate *date = FileModificationDate(file);
-    NSStringEncoding encoding = NSUTF8StringEncoding;
-    NSData *data = [NSData dataWithContentsOfURL:file options:0 error:&error];
-    if ([existingNote matchesFileSnapshotWithContents:data modificationDate:date]) {
-        [self selectNote:existingNote];
-        return YES;
-    }
-    NSString *text = nil;
-    if (data) {
-        const unsigned char *bytes = data.bytes;
-        if (data.length >= 2 && ((bytes[0] == 0xff && bytes[1] == 0xfe) || (bytes[0] == 0xfe && bytes[1] == 0xff))) {
-            encoding = NSUTF16StringEncoding;
-        }
-        text = [[NSString alloc] initWithData:data encoding:encoding];
-    }
-    unichar nullCharacter = 0;
-    NSString *nullString = [NSString stringWithCharacters:&nullCharacter length:1];
-    if (!text || [text rangeOfString:nullString].location != NSNotFound) {
-        if (!error) error = [NSError errorWithDomain:@"Notepad" code:1 userInfo:@{
-            NSLocalizedDescriptionKey: @"Choose a UTF-8 plain-text file or a UTF-16 text file with a byte-order mark."
-        }];
+    NPNote *note = existingNote ?: [[NPNote alloc] init];
+    NPFileReadResult result = [note readFileFromURL:file error:&error];
+    if (result == NPFileReadFailed) {
         [self showError:error title:[NSString stringWithFormat:@"Couldn’t open %@.", file.lastPathComponent]];
         return NO;
     }
-    NPNote *note = existingNote ?: [[NPNote alloc] init];
-    note.filePath = file.path;
-    [note recordFileSnapshotWithContents:data modificationDate:date];
-    note.fileEncoding = encoding;
-    note.text = text;
-    note.formatting = nil;
-    note.needsMarkdownImport = NPPathUsesMarkdown(note.filePath);
-    note.markdownSource = nil;
-    note.selection = NSMakeRange(MIN(note.selection.location, text.length), 0);
     if (existingNote) {
-        if (self.visibleNote == note) [self.window makeFirstResponder:nil];
-        [self.editors[note.identifier] removeFromSuperview];
-        [self.editors removeObjectForKey:note.identifier];
+        if (result == NPFileReadUpdated) {
+            if (self.visibleNote == note) [self.window makeFirstResponder:nil];
+            [self.editors[note.identifier] removeFromSuperview];
+            [self.editors removeObjectForKey:note.identifier];
+            self.needsSave = YES;
+        }
         [self selectNote:note];
-        self.needsSave = YES;
-        [self saveSessionShowingError:NO];
+        if (result == NPFileReadUpdated) [self saveSessionShowingError:NO];
         return YES;
     }
     NPNote *placeholder = self.session.notes.firstObject;
@@ -2151,7 +2127,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     if (!note.dirty) return;
     NSURL *url = [NSURL fileURLWithPath:note.filePath];
-    NSDate *date = FileModificationDate(url);
+    NSDate *date = NPFileModificationDate(url);
     NSData *data = [NSData dataWithContentsOfURL:url];
     if (![note matchesFileSnapshotWithContents:data modificationDate:date]) {
         NSAlert *alert = [[NSAlert alloc] init];
@@ -2214,7 +2190,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     note.needsMarkdownImport = markdownFile && preservesMarkdownSource;
     note.markdownSource = markdownFile && !preservesMarkdownSource ? content : nil;
     note.dirty = NO;
-    [note recordFileSnapshotWithContents:data modificationDate:FileModificationDate(url)];
+    [note recordFileSnapshotWithContents:data modificationDate:NPFileModificationDate(url)];
     [self.tabViews[note.identifier] displayNote:note selected:note == self.visibleNote];
     self.needsSave = YES;
     [self saveSessionShowingError:NO];

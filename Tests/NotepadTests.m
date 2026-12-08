@@ -1495,6 +1495,58 @@ static void TestSavedFileConflicts(void) {
     puts("PASS saved file conflicts");
 }
 
+static void TestRestoredFileRefresh(void) {
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *root = [NSURL fileURLWithPath:directory isDirectory:YES];
+    NSURL *sessionURL = [root URLByAppendingPathComponent:@"session.json"];
+    NSURL *file = [root URLByAppendingPathComponent:@"note.md"];
+    NSURL *missing = [root URLByAppendingPathComponent:@"missing.txt"];
+    NSFileManager *manager = NSFileManager.defaultManager;
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL] &&
+           [@"# Original" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL] &&
+           [@"Saved snapshot" writeToURL:missing atomically:YES encoding:NSUTF8StringEncoding error:NULL],
+           @"The restored-file fixtures can be written.");
+
+    NPNote *clean = [NPNote new];
+    NPNote *dirty = [NPNote new];
+    NPNote *closed = [NPNote new];
+    NPNote *unavailable = [NPNote new];
+    Expect([clean readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+           [dirty readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+           [closed readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+           [unavailable readFileFromURL:missing error:NULL] == NPFileReadUpdated,
+           @"All notes begin with the saved file snapshots.");
+    clean.selection = NSMakeRange(clean.text.length, 0);
+    clean.pinned = YES;
+    dirty.text = @"Unsaved local edit";
+    dirty.dirty = YES;
+    NPSession *session = [NPSession new];
+    [session.notes addObjectsFromArray:@[clean, dirty, unavailable]];
+    [session.closedNotes addObject:closed];
+    session.selectedID = clean.identifier;
+    [session deferOpenNotes];
+    Expect([session writeToURL:sessionURL error:NULL], @"Deferred and closed file-backed tabs persist.");
+    Expect([@"# New" writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL] &&
+           [manager setAttributes:@{NSFileModificationDate: clean.fileModificationDate} ofItemAtPath:file.path error:NULL] &&
+           [manager removeItemAtURL:missing error:NULL], @"The disk fixtures change while Notepad is closed.");
+
+    NPSession *restored = [NPSession loadFromURL:sessionURL error:NULL];
+    NPNote *first = [restored restoreSavedNotes];
+    Expect([first refreshFileIfNeeded] && [first.text isEqualToString:@"# New"] && first.needsMarkdownImport &&
+           first.pinned && first.selection.location == first.text.length,
+           @"A deferred clean file loads the newer contents and retains its pin with a valid caret.");
+    Expect(![first refreshFileIfNeeded], @"The clean note refreshes only once when restored.");
+    Expect(![restored.notes[1] refreshFileIfNeeded] && [restored.notes[1].text isEqualToString:dirty.text],
+           @"A restored dirty file keeps its unsaved local edits.");
+    Expect(![restored.notes[2] refreshFileIfNeeded] && [restored.notes[2].text isEqualToString:unavailable.text],
+           @"A missing file leaves the saved snapshot intact.");
+    NPNote *reopened = restored.closedNotes.lastObject;
+    Expect([reopened refreshFileIfNeeded] && [reopened.text isEqualToString:@"# New"],
+           @"A clean note in closed-tab history sees the updated file on reopening.");
+    [manager removeItemAtURL:root error:NULL];
+    puts("PASS restored files refresh before use");
+}
+
 static void TestPinnedNotes(void) {
     NPSession *session = [NPSession new];
     NPNote *first = [NPNote new];
@@ -3558,6 +3610,7 @@ int main(void) {
         TestSessionRoundTrip();
         TestClosedDraftRetention();
         TestSavedFileConflicts();
+        TestRestoredFileRefresh();
         TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();

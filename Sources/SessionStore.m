@@ -9,6 +9,13 @@ BOOL NPPathUsesMarkdown(NSString *path) {
     return [extension isEqualToString:@"md"] || [extension isEqualToString:@"markdown"];
 }
 
+NSDate *NPFileModificationDate(NSURL *url) {
+    id value = nil;
+    [url removeCachedResourceValueForKey:NSURLContentModificationDateKey];
+    [url getResourceValue:&value forKey:NSURLContentModificationDateKey error:NULL];
+    return [value isKindOfClass:NSDate.class] ? value : nil;
+}
+
 static NSError *NPInvalidSessionError(void) {
     return [NSError errorWithDomain:NPSessionErrorDomain
                                code:1
@@ -77,11 +84,60 @@ static NSData *NPFileContentDigest(NSData *contents) {
 - (void)recordFileSnapshotWithContents:(NSData *)contents modificationDate:(NSDate *)date {
     self.fileModificationDate = date;
     self.fileContentDigest = NPFileContentDigest(contents);
+    self.needsFileRefresh = NO;
 }
 
 - (BOOL)matchesFileSnapshotWithContents:(NSData *)contents modificationDate:(NSDate *)date {
     return contents && date && self.fileContentDigest && [self.fileModificationDate isEqualToDate:date] &&
         [self.fileContentDigest isEqualToData:NPFileContentDigest(contents)];
+}
+
+- (NPFileReadResult)readFileFromURL:(NSURL *)url error:(NSError **)error {
+    NSDate *date = NPFileModificationDate(url);
+    NSData *contents = [NSData dataWithContentsOfURL:url options:0 error:error];
+    if (!contents) return NPFileReadFailed;
+
+    NSData *digest = NPFileContentDigest(contents);
+    if ([self.filePath isEqualToString:url.path] && [self.fileContentDigest isEqualToData:digest]) {
+        self.fileModificationDate = date;
+        self.needsFileRefresh = NO;
+        return NPFileReadUnchanged;
+    }
+
+    NSStringEncoding encoding = NSUTF8StringEncoding;
+    const unsigned char *bytes = contents.bytes;
+    if (contents.length >= 2 && ((bytes[0] == 0xff && bytes[1] == 0xfe) || (bytes[0] == 0xfe && bytes[1] == 0xff))) {
+        encoding = NSUTF16StringEncoding;
+    }
+    NSString *text = [[NSString alloc] initWithData:contents encoding:encoding];
+    unichar nullCharacter = 0;
+    NSString *nullString = [NSString stringWithCharacters:&nullCharacter length:1];
+    if (!text || [text rangeOfString:nullString].location != NSNotFound) {
+        if (error) *error = [NSError errorWithDomain:@"Notepad" code:1 userInfo:@{
+            NSLocalizedDescriptionKey: @"Choose a UTF-8 plain-text file or a UTF-16 text file with a byte-order mark."
+        }];
+        return NPFileReadFailed;
+    }
+
+    self.filePath = url.path;
+    self.fileModificationDate = date;
+    self.fileContentDigest = digest;
+    self.fileEncoding = encoding;
+    self.needsFileRefresh = NO;
+    self.text = text;
+    self.formatting = nil;
+    self.needsMarkdownImport = NPPathUsesMarkdown(self.filePath);
+    self.markdownSource = nil;
+    self.selection = NSMakeRange(MIN(self.selection.location, text.length), 0);
+    return NPFileReadUpdated;
+}
+
+- (BOOL)refreshFileIfNeeded {
+    if (!self.needsFileRefresh) return NO;
+    self.needsFileRefresh = NO;
+    if (self.dirty || !self.filePath) return NO;
+    NSURL *url = [NSURL fileURLWithPath:self.filePath];
+    return [self readFileFromURL:url error:NULL] == NPFileReadUpdated;
 }
 
 @end
@@ -156,6 +212,7 @@ static NPNote *NPDecodeNote(id value) {
     }
     note.fileEncoding = encoding;
     note.dirty = [dirty boolValue];
+    note.needsFileRefresh = note.filePath != nil && !note.dirty;
     note.needsMarkdownImport = markdownEnabled ? [markdownEnabled boolValue] : NPPathUsesMarkdown(note.filePath);
     if ([value[@"markdownSource"] isKindOfClass:NSString.class]) note.markdownSource = value[@"markdownSource"];
     if ([formatting isKindOfClass:NSDictionary.class]) note.formatting = formatting;
