@@ -119,7 +119,7 @@ static NSColor *SettingsInkColor(void) {
 }
 
 static NSColor *SettingsMutedColor(void) {
-    return SettingsColor(0.55, 0.58);
+    return SettingsColor(0.41, 0.63);
 }
 
 static NSColor *SettingsDividerColor(void) {

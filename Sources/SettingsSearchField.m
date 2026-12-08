@@ -74,7 +74,7 @@ static NSImage *SearchSymbol(NSString *name, NSFontWeight weight, NSColor *color
     self.accessibilityLabel = @"Find a setting";
 
     NSColor *muted = SearchGray(0.55, 0.58);
-    NSColor *hintColor = [muted colorWithAlphaComponent:0.8];
+    NSColor *hintColor = SearchGray(0.41, 0.63);
     self.placeholderAttributedString = [[NSAttributedString alloc] initWithString:@"Find a setting" attributes:@{
         NSFontAttributeName: self.font,
         NSForegroundColorAttributeName: hintColor,
