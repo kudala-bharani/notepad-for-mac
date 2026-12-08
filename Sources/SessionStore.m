@@ -240,6 +240,22 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     return note;
 }
 
+- (void)recordClosedNote:(NPNote *)note {
+    if (!note.filePath && !note.text.length && !note.formatting.count && !note.pinned) return;
+    [self.closedNotes addObject:note];
+
+    // Keep every draft that cannot be recovered by reopening its file.
+    const NSUInteger savedFileHistoryLimit = 20;
+    NSUInteger savedFiles = 0;
+    NSMutableIndexSet *expired = [NSMutableIndexSet indexSet];
+    for (NSUInteger index = self.closedNotes.count; index > 0; index--) {
+        NPNote *entry = self.closedNotes[index - 1];
+        if (!entry.filePath || entry.dirty) continue;
+        if (++savedFiles > savedFileHistoryLimit) [expired addIndex:index - 1];
+    }
+    [self.closedNotes removeObjectsAtIndexes:expired];
+}
+
 - (void)deferOpenNotes {
     NSMutableArray<NPNote *> *savedNotes = [self.savedNotes mutableCopy];
     for (NPNote *note in self.notes) {

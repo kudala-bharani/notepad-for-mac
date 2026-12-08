@@ -1346,6 +1346,40 @@ static void TestSessionRoundTrip(void) {
     puts("PASS session restore");
 }
 
+static void TestClosedDraftRetention(void) {
+    NPSession *session = [NPSession new];
+    NPNote *editedFile = [NPNote new];
+    editedFile.filePath = @"/tmp/edited.txt";
+    editedFile.text = @"An unsaved edit";
+    editedFile.dirty = YES;
+    [session recordClosedNote:editedFile];
+
+    NPNote *draft = [NPNote new];
+    draft.text = @"A note without a file";
+    [session recordClosedNote:draft];
+    [session recordClosedNote:[NPNote new]];
+    for (NSUInteger index = 0; index < 25; index++) {
+        NPNote *savedFile = [NPNote new];
+        savedFile.filePath = [NSString stringWithFormat:@"/tmp/saved-%lu.txt", (unsigned long)index];
+        [session recordClosedNote:savedFile];
+    }
+    Expect(session.closedNotes.count == 22 && session.closedNotes[0] == editedFile && session.closedNotes[1] == draft,
+           @"Closing many saved files retains both kinds of draft and skips a blank tab.");
+    Expect([session.closedNotes[2].filePath hasSuffix:@"saved-5.txt"] &&
+           [session.closedNotes.lastObject.filePath hasSuffix:@"saved-24.txt"],
+           @"Only the 20 newest unedited files remain in close order.");
+
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *url = [[NSURL fileURLWithPath:directory isDirectory:YES] URLByAppendingPathComponent:@"session.json"];
+    Expect([session writeToURL:url error:NULL], @"Extended close history can be saved.");
+    NPSession *loaded = [NPSession loadFromURL:url error:NULL];
+    Expect(loaded.closedNotes.count == 22 && [loaded.closedNotes[0].text isEqualToString:editedFile.text] &&
+           loaded.closedNotes[0].dirty && [loaded.closedNotes[1].text isEqualToString:draft.text],
+           @"Both drafts stay recoverable after quitting and reopening.");
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+    puts("PASS closed draft retention");
+}
+
 static void TestPinnedNotes(void) {
     NPSession *session = [NPSession new];
     NPNote *first = [NPNote new];
@@ -3406,6 +3440,7 @@ int main(void) {
         TestMarkdownAndSnapshots();
         TestBlankTabReuse();
         TestSessionRoundTrip();
+        TestClosedDraftRetention();
         TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();

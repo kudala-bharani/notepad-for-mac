@@ -27,6 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL wrapsLines;
 
 - (NPNote *)noteForNewTab;
+- (void)recordClosedNote:(NPNote *)note;
 - (NSArray<NPNote *> *)notesInTabOrderWithPinning:(BOOL)pinning;
 - (void)deferOpenNotes;
 - (nullable NPNote *)restoreSavedNotes;
