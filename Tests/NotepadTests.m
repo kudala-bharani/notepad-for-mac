@@ -9,6 +9,7 @@
 #import "NoteSearch.h"
 #import "NoteSearchPopup.h"
 #import "NoteSearchResults.h"
+#import "NotepadChrome-Swift.h"
 #import "NotepadSettings.h"
 #import "ReleaseNotes.h"
 #import "SessionStore.h"
@@ -2523,11 +2524,6 @@ static void TestTabSidebarLayout(void) {
     [strip cursorUpdate:cursorEvent];
     Expect(NSCursor.currentCursor == NSCursor.IBeamCursor, @"A popup covering a sidebar tab keeps its own cursor.");
     [cover removeFromSuperview];
-    NSPoint gripCenter = [strip convertPoint:NSMakePoint(NSMaxX(strip.bounds) - 6, NSMidY(strip.bounds)) toView:nil];
-    [NSCursor.resizeLeftRightCursor set];
-    [strip mouseMoved:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:gripCenter modifierFlags:0
-        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:3 clickCount:0 pressure:0]];
-    Expect(NSCursor.currentCursor == NSCursor.resizeLeftRightCursor, @"The tab tracking leaves the resize grip cursor alone.");
     [originalCursor set];
 
     NSRect startViewport = scroller.documentVisibleRect;
@@ -3105,6 +3101,19 @@ static void SendSidebarWindowDrag(NSWindow *window, NSView *view, NSPoint start,
     }
 }
 
+static NSTrackingArea *ResizeCursorTrackingArea(NSView *view) {
+    [view updateTrackingAreas];
+    NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingCursorUpdate;
+    for (NSTrackingArea *area in view.trackingAreas) {
+        if (area.owner == view && (area.options & options) == options) return area;
+    }
+    for (NSView *subview in view.subviews) {
+        NSTrackingArea *area = ResizeCursorTrackingArea(subview);
+        if (area) return area;
+    }
+    return nil;
+}
+
 static void TestSidebarWindowDragging(void) {
     TabWindowDragTestWindow *window = [[TabWindowDragTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 280)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
@@ -3159,12 +3168,39 @@ static void TestSidebarWindowDragging(void) {
     }
     Expect(!window.windowDragPress, @"Dragging tabs or the sidebar controls does not move the window.");
 
-    NSView *grip = [[NSView alloc] initWithFrame:NSMakeRect(NSMaxX(strip.frame) - 12, 0, 12, NSHeight(strip.frame))];
+    NPSearchSidebarGrip *grip = [[NPSearchSidebarGrip alloc]
+        initWithFrame:NSMakeRect(NSMaxX(strip.frame) - 12, 0, 12, NSHeight(strip.frame))];
     [window.contentView addSubview:grip positioned:NSWindowAbove relativeTo:strip];
-    NSPoint resizePoint = TabCenterInWindow(grip);
+    [grip layoutSubtreeIfNeeded];
+    NSPoint resizePoint = [grip convertPoint:NSMakePoint(NSMidX(grip.bounds), 20) toView:nil];
     window.testPointer = resizePoint;
     SendSidebarWindowDrag(window, strip, resizePoint, NSMakePoint(resizePoint.x + 16, resizePoint.y));
     Expect(!window.windowDragPress, @"An overlapping resize grip keeps its own hit region.");
+
+    NSCursor *cursorBeforeResize = NSCursor.currentCursor;
+    NSTrackingArea *resizeArea = ResizeCursorTrackingArea(grip);
+    NSView *resizeTracker = resizeArea.owner;
+    Expect(resizeTracker != nil, @"The real divider registers a cursor tracker.");
+    NSEvent *overGrip = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:resizePoint modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:1 clickCount:0 pressure:0];
+    [resizeTracker mouseMoved:overGrip];
+    [strip mouseMoved:overGrip];
+    Expect(NSCursor.currentCursor == NSCursor.resizeLeftRightCursor, @"The sidebar leaves the grip's resize cursor in place.");
+
+    NSPoint besideGrip = [strip convertPoint:NSMakePoint(NSMaxX(strip.bounds) - 13, 20) toView:nil];
+    NSPoint besideHit = [window.contentView.superview convertPoint:besideGrip fromView:nil];
+    Expect([window.contentView hitTest:besideHit] == strip, @"One point past the grip is empty sidebar space.");
+    NSRect tracked = [resizeTracker convertRect:resizeArea.rect toView:nil];
+    Expect(NSPointInRect(resizePoint, tracked) && !NSPointInRect(besideGrip, tracked),
+           @"The resize tracker covers the divider and stops at its edge.");
+    NSEvent *overSidebar = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:besideGrip modifierFlags:0
+        timestamp:0 windowNumber:window.windowNumber context:nil eventNumber:2 clickCount:0 pressure:0];
+    [strip mouseMoved:overSidebar];
+    Expect(NSCursor.currentCursor == NSCursor.arrowCursor, @"Moving past the resize grip into empty sidebar space restores the arrow.");
+    [resizeTracker cursorUpdate:overSidebar];
+    [resizeTracker mouseMoved:overSidebar];
+    Expect(NSCursor.currentCursor == NSCursor.arrowCursor, @"A late divider event outside the grip leaves the arrow in place.");
+    [cursorBeforeResize set];
     [grip removeFromSuperview];
 
     NSScrollView *scroller = document.enclosingScrollView;
