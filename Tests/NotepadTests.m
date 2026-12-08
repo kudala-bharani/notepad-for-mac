@@ -1000,6 +1000,56 @@ static void TestMarkdownSourcePreservedOnSave(void) {
     puts("PASS Markdown source preservation");
 }
 
+
+static void TestMarkdownModeForFileNotes(void) {
+    NSString *source = @"# Heading\n\nThis is an **invoice**.\n";
+    NPNote *note = [NPNote new];
+    note.filePath = @"/tmp/sample.md";
+    note.text = source;
+    note.needsMarkdownImport = YES;
+    note.selection = NSMakeRange(source.length, 0);
+    NPNoteSearchMatch *rawMatch = NPSearchNotes(@[note], @"invoice").firstObject.matches.firstObject;
+    Expect(NSEqualRanges(rawMatch.range, [source rangeOfString:@"invoice"]), @"Search finds the raw Markdown offset.");
+
+    Expect([note useMarkdownRepresentation:YES readOriginalSource:nil] && !note.needsMarkdownImport,
+           @"Turning Markdown on converts the already-open raw document.");
+    Expect([note.text isEqualToString:@"Heading\n\nThis is an invoice.\n"] && [note.markdownSource isEqualToString:source],
+           @"The rendered text and exact source are retained separately.");
+    Expect(!note.dirty && note.selection.location == note.text.length, @"Changing modes keeps a clean tab clean and preserves an end caret.");
+    NPNoteSearchMatch *styledMatch = NPSearchNotes(@[note], @"invoice").firstObject.matches.firstObject;
+    Expect(NSEqualRanges(styledMatch.range, [note.text rangeOfString:@"invoice"]) && !NSEqualRanges(styledMatch.range, rawMatch.range),
+           @"Search matches the visible text after changing modes.");
+
+    Expect([note useMarkdownRepresentation:NO readOriginalSource:nil] &&
+           note.needsMarkdownImport && [note.text isEqualToString:source] && !note.dirty,
+           @"Turning Markdown off restores the original source without marking the file edited.");
+    Expect(![note useMarkdownRepresentation:NO readOriginalSource:nil],
+           @"Reapplying the current mode leaves the document alone.");
+
+    [note useMarkdownRepresentation:YES readOriginalSource:nil];
+    NPBlockStyle trailing;
+    NSMutableAttributedString *edited = NPTextWithFormatting(note.text, note.formatting, &trailing);
+    [edited appendAttributedString:[[NSAttributedString alloc] initWithString:@"Additional draft text.\n"]];
+    note.text = edited.string;
+    note.formatting = NPFormattingSnapshot(edited, trailing);
+    note.dirty = YES;
+    // Older restored drafts did not include a source copy.
+    note.markdownSource = nil;
+    Expect([note useMarkdownRepresentation:NO readOriginalSource:^{ return source; }] &&
+           [note.text isEqualToString:[source stringByAppendingString:@"Additional draft text.\n"]] && note.dirty,
+           @"Switching off keeps edits in an older draft and preserves its unchanged source.");
+    Expect([note useMarkdownRepresentation:YES readOriginalSource:nil] &&
+           [note.text hasSuffix:@"Additional draft text.\n"] && note.dirty,
+           @"Switching back on keeps the same unsaved edits.");
+
+    NPNote *plain = [NPNote new];
+    plain.filePath = @"/tmp/plain.txt";
+    plain.text = @"# Literal heading";
+    Expect(![plain useMarkdownRepresentation:YES readOriginalSource:nil] && [plain.text isEqualToString:@"# Literal heading"],
+           @"Toggling Markdown does not reinterpret a plain text file.");
+    puts("PASS switching Markdown representation");
+}
+
 static void TestSettingsDefaults(void) {
     NSString *suite = [@"org.example.notepad.defaults-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -3648,6 +3698,7 @@ int main(void) {
         TestScrolledCheckboxCursor();
         TestMarkdownAndSnapshots();
         TestMarkdownSourcePreservedOnSave();
+        TestMarkdownModeForFileNotes();
         TestBlankTabReuse();
         TestSessionRoundTrip();
         TestClosedDraftRetention();

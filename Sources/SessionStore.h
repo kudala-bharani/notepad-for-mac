@@ -30,6 +30,9 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 - (NPFileReadResult)readFileFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)refreshFileIfNeeded;
 
+- (BOOL)useMarkdownRepresentation:(BOOL)enabled
+              readOriginalSource:(NSString * _Nullable (^ _Nullable)(void))readOriginalSource;
+
 @end
 
 @interface NPSession : NSObject
