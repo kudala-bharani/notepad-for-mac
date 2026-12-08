@@ -1585,14 +1585,14 @@ static void TestKanbanRoundTrip(void) {
     Expect([[board cardsInColumn:NPKanbanColumnToDo] isEqual:@[@"Order parts", @"Read notes", @"Order parts"]] &&
            [[board cardsInColumn:NPKanbanColumnDoing] isEqual:@[@"Pack supplies"]],
            @"Uncommitted edits to a copied board leave the original intact.");
-    Expect([updated writeToURL:url error:&error], @"The board can be saved in its own file.");
+    Expect([updated writeToURL:url replacingBoard:[NPKanbanBoard new] conflictingBoard:NULL error:&error], @"The board can be saved in its own file.");
     NPKanbanBoard *reopened = [NPKanbanBoard loadFromURL:url error:&error];
     Expect(reopened && [[reopened cardsInColumn:NPKanbanColumnToDo] isEqual:@[@"Order parts", @"Order parts"]] &&
            ![reopened cardsInColumn:NPKanbanColumnDoing].count &&
            [[reopened cardsInColumn:NPKanbanColumnDone] isEqual:@[@"Make plan", unicodeText]],
            @"Reopening keeps card contents, column order, duplicate cards, and Unicode text.");
     NSURL *blockedURL = [url URLByAppendingPathComponent:@"kanban.json"];
-    Expect(![updated writeToURL:blockedURL error:&error] && error &&
+    Expect(![updated writeToURL:blockedURL replacingBoard:[NPKanbanBoard new] conflictingBoard:NULL error:&error] && error &&
            [NPKanbanBoard loadFromURL:url error:NULL], @"A failed save surfaces an error and keeps the written board.");
     for (NSString *invalid in @[@"{", @"{\"version\":2,\"columns\":[[],[],[]]}",
                                 @"{\"version\":true,\"columns\":[[],[],[]]}",
@@ -1643,7 +1643,8 @@ static void TestKanbanReordering(void) {
 
     NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSURL *url = [[NSURL fileURLWithPath:directory isDirectory:YES] URLByAppendingPathComponent:@"kanban.json"];
-    Expect([board writeToURL:url error:NULL], @"The reordered board can be saved.");
+    Expect([board writeToURL:url replacingBoard:[NPKanbanBoard new] conflictingBoard:NULL error:NULL],
+           @"The reordered board can be saved.");
     NPKanbanBoard *reopened = [NPKanbanBoard loadFromURL:url error:NULL];
     [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
     Expect(reopened && [[reopened cardsInColumn:NPKanbanColumnToDo] isEqual:@[@"Repeat", @"Review", @"Repeat"]] &&
@@ -1651,6 +1652,47 @@ static void TestKanbanReordering(void) {
            [[reopened cardsInColumn:NPKanbanColumnDone] isEqual:@[@"Plan"]],
            @"Reopening preserves the order after same-column and cross-column drops.");
     puts("PASS Kanban reordering");
+}
+
+static void TestKanbanConcurrentSaves(void) {
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *url = [[NSURL fileURLWithPath:directory isDirectory:YES] URLByAppendingPathComponent:@"kanban.json"];
+    NPKanbanBoard *first = [NPKanbanBoard loadFromURL:url error:NULL];
+    NPKanbanBoard *second = [NPKanbanBoard loadFromURL:url error:NULL];
+    NSArray<NSString *> *titles = @[@"First new card", @"Second new card"];
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+    NSMutableArray<NSString *> *savedTitles = [NSMutableArray array];
+    NSMutableArray<NPKanbanBoard *> *conflicts = [NSMutableArray array];
+
+    dispatch_apply(titles.count, queue, ^(size_t index) {
+        NPKanbanBoard *expected = index == 0 ? first : second;
+        NPKanbanBoard *candidate = [expected copy];
+        [candidate addCard:titles[index] toColumn:NPKanbanColumnToDo];
+        NSError *error = nil;
+        NPKanbanBoard *latest = nil;
+        BOOL saved = [candidate writeToURL:url replacingBoard:expected conflictingBoard:&latest error:&error];
+        @synchronized (savedTitles) {
+            if (saved) [savedTitles addObject:titles[index]];
+            if (latest && error) [conflicts addObject:latest];
+        }
+    });
+
+    Expect(savedTitles.count == 1 && conflicts.count == 1,
+           @"Only one writer can save a change based on the same original board.");
+    NPKanbanBoard *latest = conflicts.firstObject;
+    Expect([[latest cardsInColumn:NPKanbanColumnToDo] isEqual:savedTitles] &&
+           [[[NPKanbanBoard loadFromURL:url error:NULL] cardsInColumn:NPKanbanColumnToDo] isEqual:savedTitles],
+           @"The rejected writer receives the latest board and leaves the committed card on disk.");
+
+    NSString *winner = savedTitles.firstObject;
+    NSString *retryTitle = [winner isEqualToString:titles[0]] ? titles[1] : titles[0];
+    NPKanbanBoard *retry = [latest copy];
+    [retry addCard:retryTitle toColumn:NPKanbanColumnToDo];
+    Expect([retry writeToURL:url replacingBoard:latest conflictingBoard:NULL error:NULL] &&
+           [[[NPKanbanBoard loadFromURL:url error:NULL] cardsInColumn:NPKanbanColumnToDo] isEqual:@[winner, retryTitle]],
+           @"Retrying after loading the latest board preserves both cards.");
+    [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
+    puts("PASS Kanban concurrent saves");
 }
 
 static BOOL TabIsVisible(NSView *tab, NSScrollView *scroller) {
@@ -3562,6 +3604,7 @@ int main(void) {
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();
         TestKanbanReordering();
+        TestKanbanConcurrentSaves();
         printf("PASS %lu assertions\n", (unsigned long)assertionCount);
         [window close];
     }

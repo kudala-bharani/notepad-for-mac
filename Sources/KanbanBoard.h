@@ -21,7 +21,11 @@ typedef NS_ENUM(NSUInteger, NPKanbanColumn) {
 - (BOOL)removeCardAtIndex:(NSUInteger)index inColumn:(NPKanbanColumn)column;
 
 + (nullable instancetype)loadFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
-- (BOOL)writeToURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
+// The expected board is the state the editor displayed when the user made the change.
+// On a conflict, return the current board so the editor can reload it and ask the user to retry.
+- (BOOL)writeToURL:(NSURL *)url replacingBoard:(NPKanbanBoard *)expected
+    conflictingBoard:(NPKanbanBoard * _Nullable * _Nullable)conflictingBoard
+                error:(NSError * _Nullable * _Nullable)error;
 
 @end
 
