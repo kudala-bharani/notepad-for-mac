@@ -72,6 +72,7 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
         @"dirty": @(note.dirty),
         @"pinned": @(note.pinned),
         @"markdownEnabled": @(note.needsMarkdownImport),
+        @"markdownSource": (id)note.markdownSource ?: NSNull.null,
         @"formatting": (id)note.formatting ?: NSNull.null,
         @"selectionLocation": @(location),
         @"selectionLength": @(length),
@@ -121,6 +122,7 @@ static NPNote *NPDecodeNote(id value) {
     note.fileEncoding = encoding;
     note.dirty = [dirty boolValue];
     note.needsMarkdownImport = markdownEnabled ? [markdownEnabled boolValue] : NPPathUsesMarkdown(note.filePath);
+    if ([value[@"markdownSource"] isKindOfClass:NSString.class]) note.markdownSource = value[@"markdownSource"];
     if ([formatting isKindOfClass:NSDictionary.class]) note.formatting = formatting;
     note.pinned = note.pinnable && NPIsBoolean(pinned) && [pinned boolValue];
     location = MIN(location, note.text.length);

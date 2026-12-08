@@ -356,8 +356,31 @@ static void NPAppendDecodedCode(NSMutableAttributedString *result, NSString *cod
     [result appendAttributedString:[[NSAttributedString alloc] initWithString:code attributes:attributes]];
 }
 
-NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlockStyle *trailingBlock,
-                                                       NSUInteger *trailingListLevel, BOOL checkboxesEnabled) {
+@interface NPMarkdownSourceSpan : NSObject
+@property (nonatomic) NSRange sourceRange;
+@property (nonatomic) NSRange displayRange;
+@property (nonatomic) BOOL fenced;
+@property (nonatomic) BOOL unclosed;
+@end
+
+@implementation NPMarkdownSourceSpan
+@end
+
+static void NPRecordMarkdownSource(NSMutableArray<NPMarkdownSourceSpan *> *spans, NSUInteger sourceStart,
+                                   NSUInteger sourceEnd, NSUInteger displayStart, NSUInteger displayEnd,
+                                   BOOL fenced, BOOL unclosed) {
+    if (!spans) return;
+    NPMarkdownSourceSpan *span = [NPMarkdownSourceSpan new];
+    span.sourceRange = NSMakeRange(sourceStart, sourceEnd - sourceStart);
+    span.displayRange = NSMakeRange(displayStart, displayEnd - displayStart);
+    span.fenced = fenced;
+    span.unclosed = unclosed;
+    [spans addObject:span];
+}
+
+static NSMutableAttributedString *NPDecodeMarkdownRecordingSource(NSString *source, NPBlockStyle *trailingBlock,
+                                                                  NSUInteger *trailingListLevel, BOOL checkboxesEnabled,
+                                                                  NSMutableArray<NPMarkdownSourceSpan *> *spans) {
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:@""];
     if (trailingBlock) *trailingBlock = NPBlockBody;
     if (trailingListLevel) *trailingListLevel = 0;
@@ -366,6 +389,8 @@ NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlock
     NSUInteger fenceLength = 0;
     NSString *fenceInfo = nil;
     BOOL fenceHasContent = NO;
+    NSUInteger fenceSourceStart = 0;
+    NSUInteger fenceDisplayStart = 0;
     NSUInteger listIndentUnit = 0;
     while (position < source.length) {
         NSUInteger end;
@@ -380,6 +405,12 @@ NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlock
                 if (terminator.length) NPAppendDecodedCode(result, terminator, fenceInfo);
                 else if (trailingBlock) *trailingBlock = NPBlockCode;
             }
+            if (insideFence) {
+                NPRecordMarkdownSource(spans, fenceSourceStart, end, fenceDisplayStart, result.length, YES, NO);
+            } else {
+                fenceSourceStart = position;
+                fenceDisplayStart = result.length;
+            }
             fenceHasContent = NO;
             position = end;
             continue;
@@ -390,12 +421,14 @@ NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlock
             position = end;
             continue;
         }
+        NSUInteger outputStart = result.length;
         NSUInteger bodyStart = 0;
         NPBlockStyle style = NPBlockPrefix(line, &bodyStart);
         if (!checkboxesEnabled && (style == NPBlockTaskUnchecked || style == NPBlockTaskChecked)) {
             NSString *literal = [source substringWithRange:NSMakeRange(position, end - position)];
             [result appendAttributedString:[[NSAttributedString alloc] initWithString:literal]];
             listIndentUnit = 0;
+            NPRecordMarkdownSource(spans, position, end, outputStart, result.length, NO, NO);
             position = end;
             continue;
         }
@@ -408,7 +441,6 @@ NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlock
         } else if (line.length || terminator.length == 0) {
             listIndentUnit = 0;
         }
-        NSUInteger outputStart = result.length;
         NPAppendDecodedInline(result, line, NSMakeRange(bodyStart, line.length - bodyStart), 0, nil, 0);
         [result appendAttributedString:[[NSAttributedString alloc] initWithString:terminator]];
         if (style != NPBlockBody) {
@@ -421,10 +453,19 @@ NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlock
                 if (trailingListLevel) *trailingListLevel = listLevel;
             }
         }
+        NPRecordMarkdownSource(spans, position, end, outputStart, result.length, NO, NO);
         position = end;
     }
-    if (fenceMarker && trailingBlock) *trailingBlock = NPBlockCode;
+    if (fenceMarker) {
+        if (trailingBlock) *trailingBlock = NPBlockCode;
+        NPRecordMarkdownSource(spans, fenceSourceStart, source.length, fenceDisplayStart, result.length, YES, YES);
+    }
     return result;
+}
+
+NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlockStyle *trailingBlock,
+                                                       NSUInteger *trailingListLevel, BOOL checkboxesEnabled) {
+    return NPDecodeMarkdownRecordingSource(source, trailingBlock, trailingListLevel, checkboxesEnabled, nil);
 }
 
 NSMutableAttributedString *NPDecodeMarkdownWithListLevel(NSString *source, NPBlockStyle *trailingBlock,
@@ -544,7 +585,7 @@ static void NPAppendEncodedBlock(NSMutableString *result, NPBlockStyle style, NS
 }
 
 static NSUInteger NPAppendEncodedCode(NSMutableString *result, NSAttributedString *text, NSUInteger start,
-                                      BOOL *endsAtNewLine) {
+                                      NSUInteger limit, BOOL *endsAtNewLine) {
     NSString *source = text.string;
     NSString *info = [text attribute:NPCodeInfoAttribute atIndex:start effectiveRange:NULL] ?: @"";
     NSString *terminator = nil;
@@ -555,7 +596,7 @@ static NSUInteger NPAppendEncodedCode(NSMutableString *result, NSAttributedStrin
         if (!terminator && contentEnd < end) {
             terminator = [source substringWithRange:NSMakeRange(contentEnd, end - contentEnd)];
         }
-    } while (end < source.length && [[text attribute:NPBlockStyleAttribute atIndex:end effectiveRange:NULL] integerValue] == NPBlockCode &&
+    } while (end < limit && [[text attribute:NPBlockStyleAttribute atIndex:end effectiveRange:NULL] integerValue] == NPBlockCode &&
              [[text attribute:NPCodeInfoAttribute atIndex:end effectiveRange:NULL] ?: @"" isEqualToString:info]);
 
     NSString *content = [source substringWithRange:NSMakeRange(start, end - start)];
@@ -583,8 +624,9 @@ static NSUInteger NPAppendEncodedCode(NSMutableString *result, NSAttributedStrin
     return end;
 }
 
-NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
-                                      BOOL preserveLiteralText) {
+static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
+                                                 BOOL preserveLiteralText, NSString *originalSource,
+                                                 NSDictionary<NSNumber *, NPMarkdownSourceSpan *> *spans) {
     NSMutableString *result = [NSMutableString string];
     NSString *source = text.string;
     NSUInteger position = 0;
@@ -593,6 +635,12 @@ NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle tra
     NSUInteger fenceLength = 0;
     BOOL endsAtNewLine = YES;
     NPBlockStyle lastStyle = NPBlockBody;
+    NSIndexSet *restoredStarts = [NSIndexSet indexSet];
+    if (spans.count) {
+        NSMutableIndexSet *starts = [NSMutableIndexSet indexSet];
+        for (NSNumber *start in spans) [starts addIndex:start.unsignedIntegerValue];
+        restoredStarts = starts;
+    }
     while (position < source.length) {
         NSUInteger end;
         NSUInteger contentEnd;
@@ -602,11 +650,47 @@ NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle tra
         NPBlockStyle style = [[text attribute:NPBlockStyleAttribute atIndex:position effectiveRange:NULL] integerValue];
         lastStyle = style;
         BOOL insideFence = fenceMarker != 0;
+        NPMarkdownSourceSpan *span = !insideFence ? spans[@(position)] : nil;
+        if (span) {
+            NSString *raw = [originalSource substringWithRange:span.sourceRange];
+            if (span.fenced) {
+                [result appendString:raw];
+                for (NSUInteger index = 0; index < 9; index++) numbers[index] = 0;
+                position = NSMaxRange(span.displayRange);
+                endsAtNewLine = [NSCharacterSet.newlineCharacterSet characterIsMember:[source characterAtIndex:position - 1]];
+                if (position < source.length &&
+                    ![NSCharacterSet.newlineCharacterSet characterIsMember:[raw characterAtIndex:raw.length - 1]]) {
+                    NSUInteger bodyEnd;
+                    NSUInteger bodyContentEnd;
+                    [source getLineStart:NULL end:&bodyEnd contentsEnd:&bodyContentEnd forRange:NSMakeRange(position - 1, 0)];
+                    [result appendString:[source substringWithRange:NSMakeRange(bodyContentEnd, bodyEnd - bodyContentEnd)]];
+                }
+                continue;
+            }
+
+            // Advance list state even when this paragraph uses its original numbering and delimiters.
+            NSMutableString *prefix = [NSMutableString string];
+            NSUInteger level = NPListLevelAt(text, position);
+            NPAppendEncodedBlock(prefix, style, numbers, level);
+            if (style == NPBlockNumbered) {
+                NSScanner *scanner = [NSScanner scannerWithString:raw];
+                NSInteger ordinal;
+                if ([scanner scanInteger:&ordinal] && ordinal >= 0) numbers[level] = (NSUInteger)ordinal;
+            }
+            NSUInteger rawContentEnd;
+            [raw getLineStart:NULL end:NULL contentsEnd:&rawContentEnd forRange:NSMakeRange(0, 0)];
+            [result appendString:[raw substringToIndex:rawContentEnd]];
+            [result appendString:[source substringWithRange:NSMakeRange(contentEnd, end - contentEnd)]];
+            endsAtNewLine = end > contentEnd;
+            position = end;
+            continue;
+        }
         if ((style == NPBlockBody || insideFence) && (NPFenceLine(line, &fenceMarker, &fenceLength, NULL) || insideFence)) {
             [result appendString:line];
             for (NSUInteger index = 0; index < 9; index++) numbers[index] = 0;
         } else if (style == NPBlockCode) {
-            position = NPAppendEncodedCode(result, text, position, &endsAtNewLine);
+            NSUInteger nextRestored = [restoredStarts indexGreaterThanIndex:position];
+            position = NPAppendEncodedCode(result, text, position, MIN(source.length, nextRestored), &endsAtNewLine);
             for (NSUInteger index = 0; index < 9; index++) numbers[index] = 0;
             continue;
         } else {
@@ -628,10 +712,97 @@ NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle tra
         position = end;
     }
     if (endsAtNewLine && !fenceMarker) {
-        if (trailingBlock == NPBlockCode && lastStyle != NPBlockCode) [result appendString:@"```\n```"];
+        NPMarkdownSourceSpan *trailingSpan = spans[@(source.length)];
+        if (trailingSpan) [result appendString:[originalSource substringWithRange:trailingSpan.sourceRange]];
+        else if (trailingBlock == NPBlockCode && lastStyle != NPBlockCode) [result appendString:@"```\n```"];
         else NPAppendEncodedBlock(result, trailingBlock, numbers, trailingListLevel);
     }
     return result;
+}
+
+NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
+                                      BOOL preserveLiteralText) {
+    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, preserveLiteralText, nil, nil);
+}
+
+static NSArray<NSAttributedString *> *NPMarkdownParagraphs(NSAttributedString *document, NSMutableArray<NSNumber *> *starts) {
+    NSMutableArray<NSAttributedString *> *paragraphs = [NSMutableArray array];
+    NSString *text = document.string;
+    NSUInteger position = 0;
+    while (position < text.length) {
+        NSUInteger end;
+        NSUInteger contentEnd;
+        [text getLineStart:NULL end:&end contentsEnd:&contentEnd forRange:NSMakeRange(position, 0)];
+        [starts addObject:@(position)];
+        NSMutableAttributedString *paragraph = [[document attributedSubstringFromRange:NSMakeRange(position, contentEnd - position)] mutableCopy];
+        // Normalize the line ending for the comparison. Copy paragraph semantics so blank list items can still be distinguished.
+        NSNumber *block = [document attribute:NPBlockStyleAttribute atIndex:position effectiveRange:NULL];
+        NSDictionary *attributes = @{
+            NPBlockStyleAttribute: block ?: @0,
+            NPListLevelAttribute: @(NPListLevelAt(document, position)),
+        };
+        [paragraph appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n" attributes:attributes]];
+        [paragraphs addObject:paragraph];
+        position = end;
+    }
+    return paragraphs;
+}
+
+static NSDictionary<NSNumber *, NSNumber *> *NPMatchMarkdownParagraphs(NSAttributedString *original, NSAttributedString *edited) {
+    NSMutableArray<NSNumber *> *oldStarts = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *newStarts = [NSMutableArray array];
+    NSArray *oldParagraphs = NPMarkdownParagraphs(original, oldStarts);
+    NSArray *newParagraphs = NPMarkdownParagraphs(edited, newStarts);
+    NSOrderedCollectionDifference *difference = [newParagraphs differenceFromArray:oldParagraphs];
+    NSMutableIndexSet *removals = [NSMutableIndexSet indexSet];
+    NSMutableIndexSet *insertions = [NSMutableIndexSet indexSet];
+    for (NSOrderedCollectionChange *change in difference.removals) [removals addIndex:change.index];
+    for (NSOrderedCollectionChange *change in difference.insertions) [insertions addIndex:change.index];
+
+    NSMutableDictionary *matches = [NSMutableDictionary dictionary];
+    NSUInteger newIndex = 0;
+    for (NSUInteger oldIndex = 0; oldIndex < oldStarts.count; oldIndex++) {
+        if ([removals containsIndex:oldIndex]) continue;
+        while ([insertions containsIndex:newIndex]) newIndex++;
+        matches[oldStarts[oldIndex]] = newStarts[newIndex];
+        newIndex++;
+    }
+    return matches;
+}
+
+NSString *NPEncodeMarkdownPreservingSource(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
+                                            BOOL preserveLiteralText, NSString *originalSource) {
+    if (!originalSource.length) return NPEncodeMarkdownWithOptions(text, trailingBlock, trailingListLevel, preserveLiteralText);
+    NSMutableArray<NPMarkdownSourceSpan *> *sourceSpans = [NSMutableArray array];
+    NPBlockStyle originalTrailingBlock;
+    NSUInteger originalTrailingLevel;
+    NSAttributedString *original = NPDecodeMarkdownRecordingSource(originalSource, &originalTrailingBlock,
+                                                                   &originalTrailingLevel, YES, sourceSpans);
+    BOOL sameTrailing = originalTrailingBlock == trailingBlock && originalTrailingLevel == trailingListLevel;
+    if (sameTrailing && [original isEqualToAttributedString:text]) return originalSource;
+    NSDictionary<NSNumber *, NSNumber *> *matches = NPMatchMarkdownParagraphs(original, text);
+    NSMutableDictionary<NSNumber *, NPMarkdownSourceSpan *> *restored = [NSMutableDictionary dictionary];
+    for (NPMarkdownSourceSpan *span in sourceSpans) {
+        NSRange oldRange = span.displayRange;
+        if (!oldRange.length) {
+            if (!span.unclosed && sameTrailing && oldRange.location == original.length) restored[@(text.length)] = span;
+            continue;
+        }
+        NSNumber *newStart = matches[@(oldRange.location)];
+        if (!newStart) continue;
+        if (span.fenced) {
+            // Fences must stay together. Stop the encoder just before a restored fence so adjacent blocks stay distinct.
+            NSUInteger start = newStart.unsignedIntegerValue;
+            if (oldRange.length > text.length - start) continue;
+            NSRange newRange = NSMakeRange(start, oldRange.length);
+            if (span.unclosed && NSMaxRange(newRange) != text.length) continue;
+            if (![[original attributedSubstringFromRange:oldRange]
+                  isEqualToAttributedString:[text attributedSubstringFromRange:newRange]]) continue;
+            span.displayRange = newRange;
+        }
+        restored[newStart] = span;
+    }
+    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, preserveLiteralText, originalSource, restored);
 }
 
 NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel) {
