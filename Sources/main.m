@@ -568,7 +568,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NPKanbanBoard *candidate = [self.kanbanBoard copy];
     if (!self.kanbanEnabled || !candidate || !change(candidate)) return NO;
     NSError *error = nil;
-    if (![candidate writeToURL:[self kanbanURL] error:&error]) {
+    NPKanbanBoard *latestBoard = nil;
+    if (![candidate writeToURL:[self kanbanURL] replacingBoard:self.kanbanBoard conflictingBoard:&latestBoard error:&error]) {
+        if (latestBoard) {
+            self.kanbanBoard = latestBoard;
+            [self.kanbanView refreshWithBoard:latestBoard];
+        }
         [self showError:error title:@"Couldn’t save the Kanban board."];
         return NO;
     }

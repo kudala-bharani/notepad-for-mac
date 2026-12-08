@@ -123,7 +123,9 @@ static BOOL HasCardText(NSString *text) {
     return nil;
 }
 
-- (BOOL)writeToURL:(NSURL *)url error:(NSError **)error {
+- (BOOL)writeToURL:(NSURL *)url replacingBoard:(NPKanbanBoard *)expected conflictingBoard:(NPKanbanBoard **)conflictingBoard
+                error:(NSError **)error {
+    if (conflictingBoard) *conflictingBoard = nil;
     NSDictionary *archive = @{@"version": @(NPKanbanArchiveVersion), @"columns": self.columns};
     NSData *data = [NSJSONSerialization dataWithJSONObject:archive options:0 error:error];
     if (!data) return NO;
@@ -131,7 +133,28 @@ static BOOL HasCardText(NSString *text) {
                                withIntermediateDirectories:YES
                                                 attributes:@{NSFilePosixPermissions: @0700}
                                                      error:error]) return NO;
-    return [data writeToURL:url options:NSDataWritingAtomic error:error];
+
+    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+    __block BOOL saved = NO;
+    __block NSError *saveError = nil;
+    __block NPKanbanBoard *latestBoard = nil;
+    NSError *coordinationError = nil;
+    [coordinator coordinateWritingItemAtURL:url options:NSFileCoordinatorWritingForReplacing error:&coordinationError
+                                  byAccessor:^(NSURL *coordinatedURL) {
+        NPKanbanBoard *current = [NPKanbanBoard loadFromURL:coordinatedURL error:&saveError];
+        if (!current) return;
+        if (![current.columns isEqual:expected.columns]) {
+            latestBoard = current;
+            saveError = [NSError errorWithDomain:@"com.kudala.notepad.kanban" code:2 userInfo:@{
+                NSLocalizedDescriptionKey: @"Another copy of Notepad saved changes to this board. Try your change again on the updated board."
+            }];
+            return;
+        }
+        saved = [data writeToURL:coordinatedURL options:NSDataWritingAtomic error:&saveError];
+    }];
+    if (conflictingBoard) *conflictingBoard = latestBoard;
+    if (!saved && error) *error = coordinationError ?: saveError;
+    return saved;
 }
 
 @end
