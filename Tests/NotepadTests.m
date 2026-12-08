@@ -1597,6 +1597,76 @@ static void TestRestoredFileRefresh(void) {
     puts("PASS restored files refresh before use");
 }
 
+static void TestFileTextFormatRoundTrip(void) {
+    const unsigned char utf8[] = {0xef, 0xbb, 0xbf, 'A', '\r', '\n', 0xce, 0xa9};
+    const unsigned char utf8Edited[] = {0xef, 0xbb, 0xbf, 'A', '\r', '\n', 'B', '\r', '\n', 0xce, 0xa9};
+    const unsigned char utf16LE[] = {0xff, 0xfe, 'A', 0, '\r', 0, '\n', 0, 0xa9, 0x03};
+    const unsigned char utf16LEEdited[] = {0xff, 0xfe, 'A', 0, '\r', 0, '\n', 0, 'B', 0, '\r', 0, '\n', 0, 0xa9, 0x03};
+    const unsigned char utf16BE[] = {0xfe, 0xff, 0, 'A', 0, '\r', 0, '\n', 0x03, 0xa9};
+    const unsigned char utf16BEEdited[] = {0xfe, 0xff, 0, 'A', 0, '\r', 0, '\n', 0, 'B', 0, '\r', 0, '\n', 0x03, 0xa9};
+    NSArray<NSData *> *originals = @[[NSData dataWithBytes:utf8 length:sizeof(utf8)],
+                                     [NSData dataWithBytes:utf16LE length:sizeof(utf16LE)],
+                                     [NSData dataWithBytes:utf16BE length:sizeof(utf16BE)]];
+    NSArray<NSData *> *edited = @[[NSData dataWithBytes:utf8Edited length:sizeof(utf8Edited)],
+                                  [NSData dataWithBytes:utf16LEEdited length:sizeof(utf16LEEdited)],
+                                  [NSData dataWithBytes:utf16BEEdited length:sizeof(utf16BEEdited)]];
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *root = [NSURL fileURLWithPath:directory isDirectory:YES];
+    NSURL *file = [root URLByAppendingPathComponent:@"note.txt"];
+    NSURL *sessionURL = [root URLByAppendingPathComponent:@"session.json"];
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL],
+           @"The file-format fixture directory can be created.");
+
+    for (NSUInteger i = 0; i < originals.count; i++) {
+        NPNote *note = [NPNote new];
+        Expect([originals[i] writeToURL:file options:NSDataWritingAtomic error:NULL] &&
+               [note readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+               [note.text isEqualToString:@"A\r\nΩ"],
+               @"The byte-order mark is read as file metadata and Unicode text remains intact.");
+        Expect([[note encodedFileContentsForText:note.text normalizedText:NULL] isEqualToData:originals[i]],
+               @"Unchanged text re-encodes to the exact original bytes.");
+        note.text = @"A\nB\r\nΩ";
+        note.dirty = YES;
+        NPSession *session = [NPSession new];
+        [session.notes addObject:note];
+        Expect([session writeToURL:sessionURL error:NULL], @"The edited note's file format can be saved in the session.");
+        NPNote *restored = [NPSession loadFromURL:sessionURL error:NULL].notes.firstObject;
+        NSString *normalizedText = nil;
+        NSData *saved = [restored encodedFileContentsForText:restored.text normalizedText:&normalizedText];
+        Expect([saved isEqualToData:edited[i]] && [normalizedText isEqualToString:@"A\r\nB\r\nΩ"],
+               @"After restoring, an inserted LF is written as CRLF with the original byte-order mark and endianness.");
+    }
+
+    NSMutableDictionary *legacy = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:sessionURL]
+                                                                    options:NSJSONReadingMutableContainers error:NULL];
+    NSMutableDictionary *legacyNote = legacy[@"notes"][0];
+    [legacyNote removeObjectForKey:@"fileTextOptions"];
+    legacyNote[@"fileEncoding"] = @(NSUTF16StringEncoding);
+    NSData *legacyData = [NSJSONSerialization dataWithJSONObject:legacy options:0 error:NULL];
+    Expect([legacyData writeToURL:sessionURL options:NSDataWritingAtomic error:NULL], @"A pre-format session can be read.");
+    NPNote *restored = [NPSession loadFromURL:sessionURL error:NULL].notes.firstObject;
+    NSData *disk = [NSData dataWithContentsOfURL:file];
+    Expect([restored matchesFileSnapshotWithContents:disk modificationDate:NPFileModificationDate(file)],
+           @"A restored dirty legacy draft can verify the original disk bytes.");
+    Expect([[restored textFromFileSnapshot] isEqualToString:@"A\r\nΩ"],
+           @"The original Markdown lookup can read a legacy UTF-16BE snapshot without exposing its encoding marker.");
+    [restored adoptFileTextFormatIfNeededFromContents:disk];
+    Expect([[restored encodedFileContentsForText:restored.text normalizedText:NULL] isEqualToData:edited.lastObject],
+           @"Verified bytes recover the older dirty draft's correct format without replacing its edits.");
+
+    NPNote *mixed = [NPNote new];
+    NSString *mixedText = @"A\r\nB\nC";
+    NSString *mixedEdited = @"A\r\nB\nInserted\nC";
+    Expect([mixedText writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL] &&
+           [mixed readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+           [[mixed encodedFileContentsForText:mixedEdited normalizedText:NULL]
+            isEqualToData:[mixedEdited dataUsingEncoding:NSUTF8StringEncoding]],
+           @"A file with intentionally mixed line endings keeps those line endings and gains no byte-order mark.");
+    [manager removeItemAtURL:root error:NULL];
+    puts("PASS file encoding and line endings");
+}
+
 static void TestPinnedNotes(void) {
     NPSession *session = [NPSession new];
     NPNote *first = [NPNote new];
@@ -3704,6 +3774,7 @@ int main(void) {
         TestClosedDraftRetention();
         TestSavedFileConflicts();
         TestRestoredFileRefresh();
+        TestFileTextFormatRoundTrip();
         TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();

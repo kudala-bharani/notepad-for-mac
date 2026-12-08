@@ -1421,12 +1421,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (NSString *)originalMarkdownSourceForNote:(NPNote *)note {
     if (note.markdownSource || !NPPathUsesMarkdown(note.filePath)) return note.markdownSource;
     // Older sessions have no saved source. Only borrow it from the file version recorded by the session.
-    NSURL *file = [NSURL fileURLWithPath:note.filePath];
-    NSDate *date = NPFileModificationDate(file);
-    if (![note.fileModificationDate isEqualToDate:date]) return nil;
-    NSData *data = [NSData dataWithContentsOfURL:file];
-    if (!data || (note.fileContentDigest && ![note matchesFileSnapshotWithContents:data modificationDate:date])) return nil;
-    return [[NSString alloc] initWithData:data encoding:note.fileEncoding];
+    return [note textFromFileSnapshot];
 }
 
 - (void)updateMarkdownRepresentationForNote:(NPNote *)note {
@@ -2160,6 +2155,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSModalResponse answer = [alert runModal];
         if (answer == NSAlertFirstButtonReturn) [self saveFileAs:sender];
         if (answer != NSAlertThirdButtonReturn) return;
+    } else {
+        [note adoptFileTextFormatIfNeededFromContents:data];
     }
     [self writeNote:note toURL:url];
 }
@@ -2190,7 +2187,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         content = NPEncodeMarkdownPreservingSource(document, trailing, NPTrailingListLevelFromSnapshot(note.formatting),
                                                    preservesMarkdownSource, originalSource);
     }
-    NSData *data = [content dataUsingEncoding:note.fileEncoding];
+    NSData *data = [note encodedFileContentsForText:content normalizedText:&content];
     if (!data) {
         error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteInapplicableStringEncodingError
                                  userInfo:@{NSURLErrorKey: url, NSStringEncodingErrorKey: @(note.fileEncoding)}];

@@ -29,6 +29,10 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 - (BOOL)matchesFileSnapshotWithContents:(nullable NSData *)contents modificationDate:(nullable NSDate *)date;
 - (NPFileReadResult)readFileFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)refreshFileIfNeeded;
+- (nullable NSString *)textFromFileSnapshot;
+- (void)adoptFileTextFormatIfNeededFromContents:(NSData *)contents;
+- (nullable NSData *)encodedFileContentsForText:(NSString *)text
+                                 normalizedText:(NSString * _Nullable * _Nullable)normalizedText;
 
 - (BOOL)useMarkdownRepresentation:(BOOL)enabled
               readOriginalSource:(NSString * _Nullable (^ _Nullable)(void))readOriginalSource;
