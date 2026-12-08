@@ -279,6 +279,12 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSMenuItem *currentNoteFindMenuItem;
 @property (nonatomic, strong) NPNoteSearchPopup *noteSearchPopup;
 @property (nonatomic, copy) NSString *displayedNoteSearchQuery;
+@property (nonatomic, copy) NSArray<NPNoteSearchSource *> *noteSearchSources;
+@property (nonatomic, strong) NSMutableArray<NPNoteSearchCursor *> *noteSearchPageCursors;
+@property (nonatomic, strong) NSOperationQueue *noteSearchQueue;
+@property (nonatomic, strong) NSBlockOperation *noteSearchOperation;
+@property (nonatomic) BOOL opensNoteSearchResultWhenReady;
+@property (nonatomic) NSInteger pendingNoteSearchDirection;
 @property (nonatomic, weak) NSResponder *noteSearchPreviousResponder;
 @property (nonatomic, strong) id noteSearchClickMonitor;
 @property (nonatomic) BOOL spellCheckingEnabled;
@@ -1844,7 +1850,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NPNoteSearchPopup *popup = self.noteSearchPopup;
     if (!popup || control != popup.searchField || editor.hasMarkedText) return NO;
     if (command == @selector(moveDown:) || command == @selector(moveUp:)) {
-        [popup.results moveSelectionBy:command == @selector(moveDown:) ? 1 : -1];
+        NSInteger direction = command == @selector(moveDown:) ? 1 : -1;
+        if (self.noteSearchOperation) self.pendingNoteSearchDirection = direction;
+        else [popup.results moveSelectionBy:direction];
     } else if (command == @selector(insertNewline:)) {
         [self submitNoteSearch:popup.searchField];
     } else if (command == @selector(cancelOperation:)) {
@@ -1857,7 +1865,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)submitNoteSearch:(NSSearchField *)sender {
     if (![self.displayedNoteSearchQuery isEqualToString:[self noteSearchQuery]]) [self updateNoteSearch];
-    if (self.displayedNoteSearchQuery.length) [self.noteSearchPopup.results openSelectedResult];
+    if (!self.displayedNoteSearchQuery.length) return;
+    if (self.noteSearchOperation) self.opensNoteSearchResultWhenReady = YES;
+    else [self.noteSearchPopup.results openSelectedResult];
 }
 
 - (NSString *)noteSearchQuery {
@@ -1867,22 +1877,99 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)updateNoteSearch {
-    NPNoteSearchPopup *popup = self.noteSearchPopup;
-    if (!popup) return;
+    if (!self.noteSearchPopup) return;
     NSString *query = [self noteSearchQuery];
+    if ([query isEqualToString:self.displayedNoteSearchQuery]) return;
+
+    [self cancelPendingNoteSearch];
     self.displayedNoteSearchQuery = query;
+    self.noteSearchSources = nil;
+    self.noteSearchPageCursors = nil;
     if (!query.length) {
-        [popup clearResults];
+        [self.noteSearchPopup clearResults];
         return;
     }
 
     BOOL refreshedFile = NO;
+    NSMutableArray<NPNoteSearchSource *> *sources = [NSMutableArray arrayWithCapacity:self.session.notes.count];
     for (NPNote *note in self.session.notes) {
         if ([note refreshFileIfNeeded]) refreshedFile = YES;
         [self updateMarkdownRepresentationForNote:note];
+        [sources addObject:[[NPNoteSearchSource alloc] initWithNote:note text:note.text]];
     }
     if (refreshedFile) [self scheduleSave];
-    [popup showGroups:NPSearchNotes(self.session.notes, query)];
+    self.noteSearchSources = sources;
+    self.noteSearchPageCursors = [NSMutableArray arrayWithObject:[NPNoteSearchCursor new]];
+    [self searchCurrentNotePage];
+}
+
+- (void)cancelPendingNoteSearch {
+    [self.noteSearchOperation cancel];
+    self.noteSearchOperation = nil;
+    self.opensNoteSearchResultWhenReady = NO;
+    self.pendingNoteSearchDirection = 0;
+}
+
+- (void)searchCurrentNotePage {
+    [self cancelPendingNoteSearch];
+    [self.noteSearchPopup showSearching];
+    if (!self.noteSearchQueue) {
+        self.noteSearchQueue = [NSOperationQueue new];
+        self.noteSearchQueue.maxConcurrentOperationCount = 1;
+        self.noteSearchQueue.qualityOfService = NSQualityOfServiceUserInitiated;
+    }
+
+    NSArray<NPNoteSearchSource *> *sources = self.noteSearchSources;
+    NSString *query = self.displayedNoteSearchQuery;
+    NPNoteSearchCursor *cursor = self.noteSearchPageCursors.lastObject;
+    NSBlockOperation *operation = [NSBlockOperation new];
+    __weak NSBlockOperation *pending = operation;
+    __weak NPApp *app = self;
+    [operation addExecutionBlock:^{
+        const NSUInteger pageLimit = 150;
+        NPNoteSearchPage *page = NPSearchNotesPage(sources, query, cursor, pageLimit, ^BOOL{
+            return pending.cancelled;
+        });
+        if (!page || pending.cancelled) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NPApp *current = app;
+            NSBlockOperation *finished = pending;
+            if (!finished || finished.cancelled || current.noteSearchOperation != finished) return;
+            current.noteSearchOperation = nil;
+            [current presentNoteSearchPage:page];
+        });
+    }];
+    self.noteSearchOperation = operation;
+    [self.noteSearchQueue addOperation:operation];
+}
+
+- (void)presentNoteSearchPage:(NPNoteSearchPage *)page {
+    __weak NPApp *app = self;
+    void (^previousPage)(void) = nil;
+    if (self.noteSearchPageCursors.count > 1) {
+        previousPage = ^{
+            NPApp *current = app;
+            [current.noteSearchPageCursors removeLastObject];
+            [current searchCurrentNotePage];
+        };
+    }
+    void (^nextPage)(void) = nil;
+    if (page.nextCursor) {
+        NPNoteSearchCursor *next = page.nextCursor;
+        nextPage = ^{
+            NPApp *current = app;
+            [current.noteSearchPageCursors addObject:next];
+            [current searchCurrentNotePage];
+        };
+    }
+    NPNoteSearchPopup *popup = self.noteSearchPopup;
+    [popup showGroups:page.groups previousPage:previousPage nextPage:nextPage];
+    NSInteger direction = self.pendingNoteSearchDirection;
+    BOOL openResult = self.opensNoteSearchResultWhenReady;
+    self.pendingNoteSearchDirection = 0;
+    self.opensNoteSearchResultWhenReady = NO;
+    if (direction) [popup.results moveSelectionBy:direction];
+    if (openResult) [popup.results openSelectedResult];
 }
 
 - (void)dismissNoteSearch {
@@ -1899,7 +1986,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSResponder *previous = self.noteSearchPreviousResponder;
     [popup.view removeFromSuperview];
     self.noteSearchPopup = nil;
+    [self cancelPendingNoteSearch];
     self.displayedNoteSearchQuery = nil;
+    self.noteSearchSources = nil;
+    self.noteSearchPageCursors = nil;
     self.noteSearchPreviousResponder = nil;
     if (restoreFocus) {
         if ([previous isKindOfClass:NSView.class]) {

@@ -1198,6 +1198,65 @@ static void TestNoteSearch(void) {
     puts("PASS note search");
 }
 
+static void TestNoteSearchPages(void) {
+    NPNote *first = [NPNote new];
+    first.filePath = @"/tmp/banana.txt";
+    first.text = @"The banana and another banana are ripe.";
+    NPNote *second = [NPNote new];
+    second.filePath = @"/tmp/Other.md";
+    second.text = @"# **banana**";
+    second.needsMarkdownImport = YES;
+    [second useMarkdownRepresentation:YES readOriginalSource:nil];
+    NSArray<NPNoteSearchSource *> *sources = @[
+        [[NPNoteSearchSource alloc] initWithNote:first text:first.text],
+        [[NPNoteSearchSource alloc] initWithNote:second text:second.text],
+    ];
+    NSArray<NPNoteSearchGroup *> *full = NPSearchNotes(@[first, second], @"ana");
+    first.text = @"Changed after starting the search";
+    first.filePath = @"/tmp/Changed.txt";
+    second.text = @"Different text";
+
+    NPNoteSearchCursor *initial = [NPNoteSearchCursor new];
+    NPNoteSearchPage *page = NPSearchNotesPage(sources, @"ana", initial, 2, nil);
+    Expect(page.groups.count == 1 && page.groups.firstObject.note == first && page.groups.firstObject.titleMatched &&
+           [page.groups.firstObject.title isEqualToString:@"banana.txt"] && page.groups.firstObject.matches.count == 1,
+           @"Search pages use captured text and file names and count selectable matches toward the page limit.");
+
+    NSMutableArray<NPNoteSearchMatch *> *matches = [NSMutableArray array];
+    NSUInteger pageCount = 0;
+    for (; page && pageCount < 10; pageCount++) {
+        for (NPNoteSearchGroup *group in page.groups) [matches addObjectsFromArray:group.matches];
+        page = page.nextCursor ? NPSearchNotesPage(sources, @"ana", page.nextCursor, 2, nil) : nil;
+    }
+    NSMutableArray<NPNoteSearchMatch *> *allMatches = [NSMutableArray array];
+    for (NPNoteSearchGroup *group in full) [allMatches addObjectsFromArray:group.matches];
+    Expect(pageCount == 4 && matches.count == allMatches.count &&
+           [[matches valueForKey:@"range"] isEqual:[allMatches valueForKey:@"range"]] &&
+           [[matches valueForKey:@"excerpt"] isEqual:[allMatches valueForKey:@"excerpt"]],
+           @"Paging preserves overlapping occurrences, Markdown display offsets, and sentence excerpts.");
+
+    NPNoteSearchPage *previous = NPSearchNotesPage(sources, @"ana", initial, 2, nil);
+    Expect(previous.nextCursor && previous.groups.firstObject.titleMatched &&
+           NSEqualRanges(previous.groups.firstObject.matches.firstObject.range, allMatches.firstObject.range),
+           @"A previous page can be loaded again from the same cursor.");
+
+    NPNote *large = [NPNote new];
+    large.filePath = @"/tmp/System log.txt";
+    large.text = [@"" stringByPaddingToLength:8 * 1024 * 1024 withString:@"Audit entry. Next invoice.\n" startingAtIndex:0];
+    NSArray<NPNoteSearchSource *> *largeSource = @[
+        [[NPNoteSearchSource alloc] initWithNote:large text:large.text],
+    ];
+    NPNoteSearchPage *firstBatch = NPSearchNotesPage(largeSource, @"a", initial, 150, nil);
+    Expect(firstBatch.groups.firstObject.matches.count == 150 && firstBatch.nextCursor,
+           @"A frequent match in a large note produces a bounded first page with a continuation.");
+    __block NSUInteger checks = 0;
+    NPNoteSearchPage *cancelled = NPSearchNotesPage(largeSource, @"a", initial, 150, ^BOOL{
+        return ++checks > 5;
+    });
+    Expect(!cancelled, @"Cancelling an active search abandons the page before it can be shown.");
+    puts("PASS paged note search");
+}
+
 static void TestNoteSearchResults(void) {
     NPNote *file = [NPNote new];
     file.filePath = @"/tmp/Invoice register.txt";
@@ -1263,6 +1322,20 @@ static void TestNoteSearchResults(void) {
     Expect(table.selectedRow == 5 && NSMinY(scroll.documentVisibleRect) > 0 &&
            NSIntersectsRect(scroll.documentVisibleRect, selectedFrame),
            @"Arrow navigation scrolls the selected result into view.");
+
+    __block NSUInteger previousActions = 0;
+    __block NSUInteger nextActions = 0;
+    [results showGroups:groups previousPage:^{ previousActions++; } nextPage:^{ nextActions++; }];
+    [results moveSelectionBy:-1];
+    [results openSelectedResult];
+    [results moveSelectionBy:-1];
+    [results openSelectedResult];
+    Expect(nextActions == 1 && previousActions == 1, @"The keyboard can open both search page actions.");
+    [results showSearching];
+    [results openSelectedResult];
+    NSTableCellView *pending = (NSTableCellView *)[table.delegate tableView:table viewForTableColumn:column row:0];
+    Expect([pending.textField.stringValue isEqualToString:@"Searching notes…"] && nextActions == 1 && previousActions == 1,
+           @"The search status clears stale rows and cannot be opened as a result.");
 
     NPNote *longDraft = [NPNote new];
     longDraft.text = @"Draft\nThe invoice includes the cost of repairs and the cost of restoring the items, plus a long and very useful set of notes.";
@@ -3660,6 +3733,7 @@ int main(void) {
         TestSettingsDefaults();
         TestFeatureOverview();
         TestNoteSearch();
+        TestNoteSearchPages();
         TestNoteSearchResults();
         TestNoteSearchPopup();
         TestKanbanSetting();
