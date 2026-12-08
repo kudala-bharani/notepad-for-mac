@@ -1438,6 +1438,63 @@ static void TestClosedDraftRetention(void) {
     puts("PASS closed draft retention");
 }
 
+static void TestSavedFileConflicts(void) {
+    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *root = [NSURL fileURLWithPath:directory isDirectory:YES];
+    NSURL *sessionURL = [root URLByAppendingPathComponent:@"session.json"];
+    NSURL *file = [root URLByAppendingPathComponent:@"note.txt"];
+    NSFileManager *manager = NSFileManager.defaultManager;
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL],
+           @"The file-conflict fixture can be created.");
+
+    NSDate *date = [NSDate dateWithTimeIntervalSince1970:1700000000];
+    NSDictionary *attributes = @{NSFileModificationDate: date};
+    NSData *original = [@"Original" dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *external = [@"External" dataUsingEncoding:NSUTF8StringEncoding];
+    Expect([original writeToURL:file options:NSDataWritingAtomic error:NULL] &&
+           [manager setAttributes:attributes ofItemAtPath:file.path error:NULL],
+           @"The original file has a known modification time.");
+
+    NPNote *note = [NPNote new];
+    note.filePath = file.path;
+    [note recordFileSnapshotWithContents:[NSData dataWithContentsOfURL:file] modificationDate:date];
+    note.text = @"Edited in Notepad";
+    note.dirty = YES;
+    NPSession *session = [NPSession new];
+    [session.notes addObject:note];
+    Expect([session writeToURL:sessionURL error:NULL], @"The file and its unsaved edits can be stored in the session.");
+    NPSession *loaded = [NPSession loadFromURL:sessionURL error:NULL];
+    NPNote *restored = loaded.notes.firstObject;
+    Expect(restored.dirty && [restored.text isEqualToString:note.text] &&
+           [restored matchesFileSnapshotWithContents:original modificationDate:date],
+           @"Restoring an edited file preserves its original snapshot separately from the local edits.");
+    Expect(![restored matchesFileSnapshotWithContents:original modificationDate:[date dateByAddingTimeInterval:1]] &&
+           ![restored matchesFileSnapshotWithContents:nil modificationDate:nil],
+           @"A newer modification time or a missing file still calls for confirmation.");
+
+    Expect([external writeToURL:file options:NSDataWritingAtomic error:NULL] &&
+           [manager setAttributes:attributes ofItemAtPath:file.path error:NULL],
+           @"The external edit can retain the previous modification time and file size.");
+    NSDate *diskDate = [manager attributesOfItemAtPath:file.path error:NULL][NSFileModificationDate];
+    NSData *diskData = [NSData dataWithContentsOfURL:file];
+    Expect([diskDate isEqualToDate:date] && diskData.length == original.length &&
+           ![restored matchesFileSnapshotWithContents:diskData modificationDate:diskDate],
+           @"Different bytes require confirmation even when the modification time and size match.");
+
+    NSMutableDictionary *legacy = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:sessionURL]
+                                                                    options:NSJSONReadingMutableContainers error:NULL];
+    [legacy[@"notes"][0] removeObjectForKey:@"fileContentDigest"];
+    NSData *legacyData = [NSJSONSerialization dataWithJSONObject:legacy options:0 error:NULL];
+    Expect([legacyData writeToURL:sessionURL options:NSDataWritingAtomic error:NULL],
+           @"A session recorded before file digests can be restored.");
+    NPNote *legacyNote = [NPSession loadFromURL:sessionURL error:NULL].notes.firstObject;
+    Expect(legacyNote.dirty && [legacyNote.text isEqualToString:note.text] &&
+           ![legacyNote matchesFileSnapshotWithContents:original modificationDate:date],
+           @"A legacy draft keeps its edits and asks before overwriting bytes it cannot verify.");
+    [manager removeItemAtURL:root error:NULL];
+    puts("PASS saved file conflicts");
+}
+
 static void TestPinnedNotes(void) {
     NPSession *session = [NPSession new];
     NPNote *first = [NPNote new];
@@ -3500,6 +3557,7 @@ int main(void) {
         TestBlankTabReuse();
         TestSessionRoundTrip();
         TestClosedDraftRetention();
+        TestSavedFileConflicts();
         TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();
