@@ -228,9 +228,18 @@ static NSView *SettingsSymbolTile(NSString *name) {
 @property (nonatomic, copy) NSString *settingDetail;
 @property (nonatomic, weak) NSView *home;
 @property (nonatomic) BOOL highlighted;
+@property (nonatomic, strong) NSLayoutConstraint *compactLabelWidth;
+- (void)setUsesStackedLayout:(BOOL)stacked;
 @end
 
 @implementation NPSettingsRow
+- (void)setUsesStackedLayout:(BOOL)stacked {
+    self.compactLabelWidth.active = NO;
+    self.orientation = stacked ? NSUserInterfaceLayoutOrientationVertical : NSUserInterfaceLayoutOrientationHorizontal;
+    self.alignment = stacked ? NSLayoutAttributeLeading : NSLayoutAttributeCenterY;
+    self.compactLabelWidth.active = stacked;
+}
+
 - (void)setHighlighted:(BOOL)highlighted {
     _highlighted = highlighted;
     self.identifier = highlighted ? @"NotepadSettingsHighlightedRow" : nil;
@@ -272,7 +281,12 @@ static NPSettingsRow *SettingsRow(NSString *symbol, NSString *title, NSString *d
     control.accessibilityHelp = detail;
     if ([control isKindOfClass:NSControl.class]) ((NSControl *)control).controlSize = NSControlSizeSmall;
 
-    NPSettingsRow *row = [NPSettingsRow stackViewWithViews:@[SettingsSymbolTile(symbol), labels, control]];
+    NSStackView *textGroup = [NSStackView stackViewWithViews:@[SettingsSymbolTile(symbol), labels]];
+    textGroup.alignment = NSLayoutAttributeCenterY;
+    textGroup.spacing = 12;
+
+    NPSettingsRow *row = [NPSettingsRow stackViewWithViews:@[textGroup, control]];
+    row.compactLabelWidth = [textGroup.widthAnchor constraintEqualToAnchor:row.widthAnchor constant:-28];
     row.settingTitle = title;
     row.settingDetail = detail;
     row.alignment = NSLayoutAttributeCenterY;
@@ -589,6 +603,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *wideConstraints;
 @property (nonatomic, strong) NSArray<NSLayoutConstraint *> *compactConstraints;
 @property (nonatomic) BOOL compact;
+@property (nonatomic) BOOL stacksSettingRows;
 @end
 
 @implementation NPSettingsViewController
@@ -668,7 +683,17 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 
 - (void)viewWillLayout {
     [super viewWillLayout];
-    BOOL compact = NSWidth(self.view.bounds) < 528;
+    CGFloat width = NSWidth(self.view.bounds);
+    BOOL compact = width < 528;
+    BOOL stacksRows = width > 0 && width < 288;
+    if (stacksRows != self.stacksSettingRows) {
+        self.stacksSettingRows = stacksRows;
+        for (NPSettingsSection *section in self.sections) {
+            for (NPSettingsGroup *group in section.groups) {
+                for (NPSettingsRow *row in group.rows) [row setUsesStackedLayout:stacksRows];
+            }
+        }
+    }
     if (compact == self.compact) return;
     NSWindow *window = self.view.window;
     BOOL categoryHasFocus = window.firstResponder == self.categoryList || window.firstResponder == self.categoryPicker;
