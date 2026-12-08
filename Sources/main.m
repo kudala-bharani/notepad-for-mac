@@ -1657,10 +1657,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSUInteger index = [tabs indexOfObjectIdenticalTo:note];
     if (index == NSNotFound) return;
     if (note == self.visibleNote) [self.window makeFirstResponder:nil];
-    if (note.filePath || note.text.length > 0 || note.formatting.count > 0 || note.pinned) {
-        [self.session.closedNotes addObject:note];
-        if (self.session.closedNotes.count > 20) [self.session.closedNotes removeObjectAtIndex:0];
-    }
+    [self.session recordClosedNote:note];
     [self.session.notes removeObjectIdenticalTo:note];
     [self.editors[note.identifier] removeFromSuperview];
     [self.editors removeObjectForKey:note.identifier];
