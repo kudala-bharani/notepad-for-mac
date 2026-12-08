@@ -2628,6 +2628,42 @@ static void TestReleaseNotes(void) {
     puts("PASS release notes");
 }
 
+static void TestNarrowAppearanceSettings(void) {
+    NSString *suite = NSUUID.UUID.UUIDString;
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NPRegisterSettingsDefaults(defaults);
+    NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
+        settingsChanged:^{} wordWrapChanged:^(BOOL wrap) {}];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 216, 520)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentViewController = settings;
+    [window setContentSize:NSMakeSize(216, 520)];
+    [settings refreshWithWordWrap:YES];
+    [window.contentView layoutSubtreeIfNeeded];
+    SelectSettingsCategory(settings, @"Appearance");
+    [window.contentView layoutSubtreeIfNeeded];
+
+    NSPopUpButton *theme = (NSPopUpButton *)SettingsControlInView(settings.view, NPThemeDefaultsKey);
+    NSStackView *row = (NSStackView *)theme.superview;
+    NSStackView *textGroup = row.arrangedSubviews.firstObject;
+    NSStackView *labels = textGroup.arrangedSubviews.lastObject;
+    NSTextField *title = labels.arrangedSubviews.firstObject;
+    Expect([title isKindOfClass:NSTextField.class] && [title.stringValue isEqualToString:@"Theme"] &&
+           NSWidth(title.frame) >= 80 && row.orientation == NSUserInterfaceLayoutOrientationVertical &&
+           SettingsControlIsVisible(theme), @"At 216 points, Appearance gives the label room and moves the control underneath.");
+
+    [window setContentSize:NSMakeSize(640, 520)];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(row.orientation == NSUserInterfaceLayoutOrientationHorizontal && SettingsControlIsVisible(theme),
+           [NSString stringWithFormat:@"Widening restores a horizontal row (row %@, orientation %ld, theme %@, visible %d, pane %@).",
+                    NSStringFromRect(row.frame), (long)row.orientation, NSStringFromRect(theme.frame),
+                    SettingsControlIsVisible(theme), NSStringFromRect(settings.view.bounds)]);
+    [window close];
+    [defaults removePersistentDomainForName:suite];
+    puts("PASS narrow Appearance layout");
+}
+
 static void TestSettingsWhatsNew(void) {
     NSString *suite = [@"org.example.notepad.whats-new-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -3778,6 +3814,7 @@ int main(void) {
         TestSettingsSearch();
         TestReleaseNotes();
         TestSettingsWhatsNew();
+        TestNarrowAppearanceSettings();
         TestTabStripLayout();
         TestTabSidebarLayout();
         TestNoteSearchLayout();
