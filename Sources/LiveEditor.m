@@ -231,6 +231,10 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     NSAttributedString *styled = [self styledText:storage];
     [storage beginEditing];
     [styled enumerateAttributesInRange:NSMakeRange(0, styled.length) options:0 usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
+        NSRange currentRange;
+        NSDictionary *current = [storage attributesAtIndex:range.location longestEffectiveRange:&currentRange inRange:range];
+        // Reapplying identical formatting invalidates otherwise unchanged text layout.
+        if (NSEqualRanges(currentRange, range) && [current isEqualToDictionary:attributes]) return;
         [storage setAttributes:attributes range:range];
     }];
     [storage endEditing];
@@ -250,14 +254,21 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 }
 
 - (CGFloat)markerWidthForDocument:(NSAttributedString *)document {
-    NSUInteger numberedCount = 0;
-    NSUInteger position = 0;
-    NSString *text = document.string;
-    while (position < text.length) {
-        NSRange paragraph = ParagraphAt(text, position);
-        if (self.markdownEnabled &&
-            [[document attribute:NPBlockStyleAttribute atIndex:position effectiveRange:NULL] unsignedIntegerValue] == NPBlockNumbered) numberedCount++;
-        position = NSMaxRange(paragraph);
+    __block NSUInteger numberedCount = 0;
+    if (self.markdownEnabled) {
+        // Only numbered paragraphs can change the width. Plain text can span thousands of lines in a single run.
+        NSString *text = document.string;
+        [document enumerateAttribute:NPBlockStyleAttribute inRange:NSMakeRange(0, document.length) options:0
+                          usingBlock:^(NSNumber *style, NSRange range, BOOL *stop) {
+            if (style.unsignedIntegerValue != NPBlockNumbered) return;
+            NSUInteger paragraphEnd = NSMaxRange(range);
+            NSRange first = ParagraphAt(text, range.location);
+            NSUInteger position = first.location == range.location ? range.location : NSMaxRange(first);
+            while (position < paragraphEnd) {
+                numberedCount++;
+                position = NSMaxRange(ParagraphAt(text, position));
+            }
+        }];
     }
     NSFont *font = NPEditorFont(NPBlockBody, 0, [self effectiveTextSize], self.preferredFontName);
     if ([self enabledBlockStyle:self.trailingBlock] == NPBlockNumbered) numberedCount++;
