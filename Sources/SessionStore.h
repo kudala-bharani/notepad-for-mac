@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy, nullable) NSString *filePath;
 @property (nonatomic, copy, nullable) NSDate *fileModificationDate;
+@property (nonatomic, copy, readonly, nullable) NSData *fileContentDigest;
 @property (nonatomic) NSStringEncoding fileEncoding;
 @property (nonatomic) BOOL dirty;
 @property (nonatomic) BOOL pinned;
@@ -16,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *markdownSource;
 @property (nonatomic, copy, nullable) NSDictionary *formatting;
 @property (nonatomic) NSRange selection;
+
+- (void)recordFileSnapshotWithContents:(NSData *)contents modificationDate:(nullable NSDate *)date;
+- (BOOL)matchesFileSnapshotWithContents:(nullable NSData *)contents modificationDate:(nullable NSDate *)date;
 
 @end
 

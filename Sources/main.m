@@ -2075,11 +2075,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (BOOL)openURL:(NSURL *)url {
     NSURL *file = url.URLByResolvingSymlinksInPath;
-    NSDate *date = FileModificationDate(file);
     NPNote *existingNote = nil;
     for (NPNote *note in self.session.notes) {
         if ([note.filePath isEqualToString:file.path]) {
-            if (note.dirty || [note.fileModificationDate isEqualToDate:date]) {
+            if (note.dirty) {
                 [self selectNote:note];
                 return YES;
             }
@@ -2088,8 +2087,13 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         }
     }
     NSError *error = nil;
+    NSDate *date = FileModificationDate(file);
     NSStringEncoding encoding = NSUTF8StringEncoding;
     NSData *data = [NSData dataWithContentsOfURL:file options:0 error:&error];
+    if ([existingNote matchesFileSnapshotWithContents:data modificationDate:date]) {
+        [self selectNote:existingNote];
+        return YES;
+    }
     NSString *text = nil;
     if (data) {
         const unsigned char *bytes = data.bytes;
@@ -2109,7 +2113,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     NPNote *note = existingNote ?: [[NPNote alloc] init];
     note.filePath = file.path;
-    note.fileModificationDate = date;
+    [note recordFileSnapshotWithContents:data modificationDate:date];
     note.fileEncoding = encoding;
     note.text = text;
     note.formatting = nil;
@@ -2148,9 +2152,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (!note.dirty) return;
     NSURL *url = [NSURL fileURLWithPath:note.filePath];
     NSDate *date = FileModificationDate(url);
-    if (!date || ![note.fileModificationDate isEqualToDate:date]) {
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (![note matchesFileSnapshotWithContents:data modificationDate:date]) {
         NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"This file has changed on disk.";
+        alert.messageText = note.fileContentDigest ? @"This file has changed on disk." :
+            @"Notepad couldn’t verify the current file.";
         alert.informativeText = @"Save a copy to keep the current file, or replace it with the text in this tab.";
         [alert addButtonWithTitle:@"Save a Copy…"];
         [alert addButtonWithTitle:@"Cancel"];
@@ -2195,7 +2201,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         content = NPEncodeMarkdownPreservingSource(document, trailing, SavedListLevel(note.formatting),
                                                    preservesMarkdownSource, originalSource);
     }
-    if (![content writeToURL:url atomically:YES encoding:note.fileEncoding error:&error]) {
+    NSData *data = [content dataUsingEncoding:note.fileEncoding];
+    if (!data) {
+        error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteInapplicableStringEncodingError
+                                 userInfo:@{NSURLErrorKey: url, NSStringEncodingErrorKey: @(note.fileEncoding)}];
+    }
+    if (!data || ![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
         [self showError:error title:@"Couldn’t save the text file."];
         return;
     }
@@ -2203,7 +2214,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     note.needsMarkdownImport = markdownFile && preservesMarkdownSource;
     note.markdownSource = markdownFile && !preservesMarkdownSource ? content : nil;
     note.dirty = NO;
-    note.fileModificationDate = FileModificationDate(url);
+    [note recordFileSnapshotWithContents:data modificationDate:FileModificationDate(url)];
     [self.tabViews[note.identifier] displayNote:note selected:note == self.visibleNote];
     self.needsSave = YES;
     [self saveSessionShowingError:NO];

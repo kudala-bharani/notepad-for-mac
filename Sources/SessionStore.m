@@ -1,4 +1,5 @@
 #import "SessionStore.h"
+#import <CommonCrypto/CommonDigest.h>
 #include <math.h>
 
 static NSString *const NPSessionErrorDomain = @"com.kudala.notepad.session";
@@ -38,6 +39,24 @@ static BOOL NPReadUnsigned(id value, NSUInteger *result) {
     return YES;
 }
 
+static NSData *NPFileContentDigest(NSData *contents) {
+    CC_SHA256_CTX context;
+    CC_SHA256_Init(&context);
+    const unsigned char *bytes = contents.bytes;
+    for (NSUInteger offset = 0; offset < contents.length;) {
+        CC_LONG count = (CC_LONG)MIN(contents.length - offset, UINT32_MAX);
+        CC_SHA256_Update(&context, bytes + offset, count);
+        offset += count;
+    }
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_Final(digest, &context);
+    return [NSData dataWithBytes:digest length:sizeof(digest)];
+}
+
+@interface NPNote ()
+@property (nonatomic, copy, readwrite, nullable) NSData *fileContentDigest;
+@end
+
 @implementation NPNote
 
 - (instancetype)init {
@@ -55,6 +74,16 @@ static BOOL NPReadUnsigned(id value, NSUInteger *result) {
     return self.dirty || self.filePath != nil || self.text.length > 0 || self.formatting.count > 0;
 }
 
+- (void)recordFileSnapshotWithContents:(NSData *)contents modificationDate:(NSDate *)date {
+    self.fileModificationDate = date;
+    self.fileContentDigest = NPFileContentDigest(contents);
+}
+
+- (BOOL)matchesFileSnapshotWithContents:(NSData *)contents modificationDate:(NSDate *)date {
+    return contents && date && self.fileContentDigest && [self.fileModificationDate isEqualToDate:date] &&
+        [self.fileContentDigest isEqualToData:NPFileContentDigest(contents)];
+}
+
 @end
 
 static NSDictionary *NPEncodeNote(NPNote *note) {
@@ -68,6 +97,7 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
         @"text": note.text,
         @"filePath": (id)note.filePath ?: NSNull.null,
         @"fileModificationDate": modificationDate,
+        @"fileContentDigest": (id)[note.fileContentDigest base64EncodedStringWithOptions:0] ?: NSNull.null,
         @"fileEncoding": @(note.fileEncoding),
         @"dirty": @(note.dirty),
         @"pinned": @(note.pinned),
@@ -88,6 +118,7 @@ static NPNote *NPDecodeNote(id value) {
     id text = value[@"text"];
     id filePath = value[@"filePath"];
     id modificationDate = value[@"fileModificationDate"];
+    id fileContentDigest = value[@"fileContentDigest"];
     id fileEncoding = value[@"fileEncoding"];
     id dirty = value[@"dirty"];
     id pinned = value[@"pinned"];
@@ -118,6 +149,10 @@ static NPNote *NPDecodeNote(id value) {
     note.filePath = filePath == NSNull.null ? nil : filePath;
     if (modificationDate && modificationDate != NSNull.null) {
         note.fileModificationDate = [NSDate dateWithTimeIntervalSinceReferenceDate:[modificationDate doubleValue]];
+    }
+    if (note.filePath && [fileContentDigest isKindOfClass:NSString.class]) {
+        NSData *digest = [[NSData alloc] initWithBase64EncodedString:fileContentDigest options:0];
+        if (digest.length == CC_SHA256_DIGEST_LENGTH) note.fileContentDigest = digest;
     }
     note.fileEncoding = encoding;
     note.dirty = [dirty boolValue];
