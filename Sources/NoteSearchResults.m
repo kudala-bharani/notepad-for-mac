@@ -17,6 +17,8 @@
 @interface NPNoteSearchResultRow : NSObject
 @property (nonatomic, strong) NPNoteSearchGroup *group;
 @property (nonatomic, strong) NPNoteSearchMatch *match;
+@property (nonatomic, copy) NSString *pageTitle;
+@property (nonatomic, copy) void (^openPage)(void);
 @end
 
 @implementation NPNoteSearchResultRow
@@ -25,6 +27,7 @@
 @interface NPNoteSearchResults () <NSTableViewDataSource, NSTableViewDelegate>
 @property (nonatomic, copy) void (^openResult)(NPNote *, NPNoteSearchMatch *);
 @property (nonatomic, copy) NSArray<NPNoteSearchResultRow *> *rows;
+@property (nonatomic) BOOL searching;
 @property (nonatomic, strong) NSTableView *table;
 @end
 
@@ -72,7 +75,17 @@
 }
 
 - (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups {
-    (void)self.view;
+    [self showGroups:groups previousPage:nil nextPage:nil];
+}
+
+- (void)showSearching {
+    self.searching = YES;
+    [self displayRows:@[]];
+}
+
+- (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups previousPage:(void (^)(void))previousPage
+           nextPage:(void (^)(void))nextPage {
+    self.searching = NO;
     NSMutableArray<NPNoteSearchResultRow *> *rows = [NSMutableArray array];
     for (NPNoteSearchGroup *group in groups) {
         NPNoteSearchResultRow *heading = [NPNoteSearchResultRow new];
@@ -85,6 +98,23 @@
             [rows addObject:row];
         }
     }
+    if (previousPage) {
+        NPNoteSearchResultRow *row = [NPNoteSearchResultRow new];
+        row.pageTitle = @"Previous results";
+        row.openPage = previousPage;
+        [rows addObject:row];
+    }
+    if (nextPage) {
+        NPNoteSearchResultRow *row = [NPNoteSearchResultRow new];
+        row.pageTitle = @"More results";
+        row.openPage = nextPage;
+        [rows addObject:row];
+    }
+    [self displayRows:rows];
+}
+
+- (void)displayRows:(NSArray<NPNoteSearchResultRow *> *)rows {
+    (void)self.view;
     self.rows = rows;
     [self.table deselectAll:nil];
     [self.table reloadData];
@@ -97,12 +127,13 @@
 - (BOOL)tableView:(NSTableView *)tableView shouldSelectRow:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)self.rows.count) return NO;
     NPNoteSearchResultRow *row = self.rows[index];
-    return row.match != nil || row.group.titleMatched;
+    return row.openPage || row.match || row.group.titleMatched;
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)index {
     NPNoteSearchResultRow *row = self.rows.count ? self.rows[index] : nil;
-    NSString *title = row.match.excerpt ?: row.group.title ?: @"No matching notes";
+    NSString *title = row.pageTitle ?: row.match.excerpt ?: row.group.title ?:
+        (self.searching ? @"Searching notes…" : @"No matching notes");
     NSFont *font = [NSFont systemFontOfSize:12.5 weight:row && !row.match ? NSFontWeightSemibold : NSFontWeightRegular];
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] initWithString:title
         attributes:@{NSFontAttributeName: font}];
@@ -121,6 +152,7 @@
     label.attributedStringValue = content;
     label.accessibilityHelp = row.match ? row.group.title : nil;
     if (!row) label.textColor = NSColor.secondaryLabelColor;
+    else if (row.openPage) label.textColor = NSColor.controlAccentColor;
     [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     NSTableCellView *cell = [[NSTableCellView alloc] initWithFrame:NSZeroRect];
     label.translatesAutoresizingMaskIntoConstraints = NO;
@@ -150,7 +182,8 @@
 - (void)openResultAtIndex:(NSInteger)index {
     if (![self tableView:self.table shouldSelectRow:index]) return;
     NPNoteSearchResultRow *row = self.rows[index];
-    self.openResult(row.group.note, row.match);
+    if (row.openPage) row.openPage();
+    else self.openResult(row.group.note, row.match);
 }
 
 - (void)openClickedResult:(NSTableView *)sender {

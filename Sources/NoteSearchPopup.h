@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)initWithOpenResult:(void (^)(NPNote *note, NPNoteSearchMatch * _Nullable match))openResult;
 - (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups;
+- (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups previousPage:(nullable void (^)(void))previousPage
+           nextPage:(nullable void (^)(void))nextPage;
+- (void)showSearching;
 - (void)clearResults;
 @end
 

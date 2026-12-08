@@ -152,10 +152,24 @@
 }
 
 - (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups {
+    [self showGroups:groups previousPage:nil nextPage:nil];
+}
+
+- (void)showGroups:(NSArray<NPNoteSearchGroup *> *)groups previousPage:(void (^)(void))previousPage
+           nextPage:(void (^)(void))nextPage {
+    [self.results showGroups:groups previousPage:previousPage nextPage:nextPage];
+    [self fitResultsWithMinimumHeight:groups.count ? 112 : 0];
+}
+
+- (void)showSearching {
+    [self.results showSearching];
+    [self fitResultsWithMinimumHeight:self.resultsHeight.constant];
+}
+
+- (void)fitResultsWithMinimumHeight:(CGFloat)minimumHeight {
     NSBox *panel = (NSBox *)self.view;
-    [self.results showGroups:groups];
     CGFloat preferredHeight = self.results.preferredContentSize.height;
-    self.resultsHeight.constant = groups.count ? MAX(112, preferredHeight) : preferredHeight;
+    self.resultsHeight.constant = MAX(minimumHeight, preferredHeight);
     // Size the result list with the popup's constraints so its preference cannot resize the window.
     self.results.preferredContentSize = NSZeroSize;
     NSView *resultsView = self.results.view;
