@@ -501,6 +501,32 @@ static void TestListNesting(NPLiveEditor *editor) {
     puts("PASS nested lists");
 }
 
+static void TestDeleteEntireChecklist(NPLiveEditor *editor) {
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:YES];
+    NPBlockStyle trailing;
+    NSUInteger level;
+    NSAttributedString *document = NPDecodeMarkdownWithListLevel(@"# Heading\n- [ ] ", &trailing, &level);
+    Expect(trailing == NPBlockTaskUnchecked, @"The fixture ends with an empty checkbox style.");
+    for (NSNumber *forward in @[@NO, @YES]) {
+        [editor loadDocument:document trailingBlock:trailing listLevel:level];
+        [editor.tabUndoManager removeAllActions];
+        editor.selectedRange = NSMakeRange(0, editor.string.length);
+        Perform(editor, ^{
+            if (forward.boolValue) [editor deleteForward:nil];
+            else [editor deleteBackward:nil];
+        });
+        Expect(editor.string.length == 0, @"Deleting the whole selection makes the document empty.");
+        [editor.tabUndoManager undo];
+        Expect([editor.string isEqualToString:document.string] && BlockAt(editor.textStorage, 0) == NPBlockHeading1,
+               @"Undo restores the document and its heading format.");
+        [editor.tabUndoManager redo];
+        Perform(editor, ^{ [editor insertText:@"Draft" replacementRange:editor.selectedRange]; });
+        Expect([editor.string isEqualToString:@"Draft"] && BlockAt(editor.textStorage, 0) == NPBlockBody,
+               @"Writing after clearing a document starts a plain paragraph.");
+    }
+    puts("PASS delete entire checklist");
+}
+
 static void TestCheckboxes(NPLiveEditor *editor) {
     Load(editor, @"", NPBlockBody, 0);
     Type(editor, @"[]");
@@ -3589,6 +3615,7 @@ int main(void) {
         TestInlineFormatting(editor);
         TestListNesting(editor);
         TestCheckboxes(editor);
+        TestDeleteEntireChecklist(editor);
         TestNewCheckboxSorting(editor);
         TestChecklistMoves();
         TestChecklistDragInteraction(editor);

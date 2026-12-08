@@ -859,7 +859,18 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
                        selection:NSMakeRange(caret, 0) actionName:@"Delete New Line"];
 }
 
+- (BOOL)deleteSelectedDocument {
+    NSRange selection = self.selectedRange;
+    if (self.hasMarkedText || !selection.length || selection.location != 0 ||
+        selection.length != self.string.length || self.trailingBlock == NPBlockBody) return NO;
+    NSAttributedString *empty = [[NSAttributedString alloc] initWithString:@""];
+    [self replaceRange:selection withAttributedText:empty trailingBlock:NPBlockBody listLevel:0
+             selection:NSMakeRange(0, 0) actionName:@"Delete"];
+    return YES;
+}
+
 - (void)deleteBackward:(id)sender {
+    if ([self deleteSelectedDocument]) return;
     NSRange selection = self.selectedRange;
     if (selection.location != NSNotFound && !selection.length && !self.hasMarkedText) {
         NSRange paragraph = ParagraphAt(self.string, selection.location);
@@ -879,6 +890,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 }
 
 - (void)deleteForward:(id)sender {
+    if ([self deleteSelectedDocument]) return;
     NSRange selection = self.selectedRange;
     if (selection.location != NSNotFound && !selection.length && !self.hasMarkedText) {
         NSRange paragraph = ParagraphAt(self.string, selection.location);
