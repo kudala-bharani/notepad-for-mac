@@ -1351,6 +1351,18 @@ static void TestNoteSearchResults(void) {
     Expect(labelWidth >= NSWidth(table.bounds) - 40 && needed.height > 20 && NSHeight(label.bounds) + 1 >= needed.height,
            @"A long sentence uses the narrow results width and wraps without clipping.");
 
+    NPNote *titleDraft = [NPNote new];
+    titleDraft.text = @"\n  Invoice checklist\nReview the invoice.\nUnrelated end.";
+    NPNoteSearchSource *titleSource = [[NPNoteSearchSource alloc] initWithNote:titleDraft text:titleDraft.text];
+    NPNoteSearchPage *titlePage = NPSearchNotesPage(@[titleSource], @"invoice", [NPNoteSearchCursor new], 1, nil);
+    Expect(titlePage.nextCursor && !titlePage.groups.firstObject.matches.count,
+           @"The title can be the last selectable result on a page.");
+    [results showGroups:titlePage.groups];
+    [results openSelectedResult];
+    Expect(table.selectedRow == 0 && openedNote == titleDraft &&
+           NSEqualRanges(openedMatch.range, [titleDraft.text rangeOfString:@"Invoice"]),
+           @"Return on a matching draft title selects the actual text even when the excerpt is on the next page.");
+
     openedNote = nil;
     [results showGroups:@[]];
     [results moveSelectionBy:1];

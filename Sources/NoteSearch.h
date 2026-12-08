@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly) NSString *title;
 @property (nonatomic, readonly) BOOL titleMatched;
 @property (nonatomic, readonly) NSRange titleMatchRange;
+@property (nonatomic, strong, readonly, nullable) NPNoteSearchMatch *titleEditorMatch;
 @property (nonatomic, copy, readonly) NSArray<NPNoteSearchMatch *> *matches;
 @end
 

@@ -183,7 +183,7 @@
     if (![self tableView:self.table shouldSelectRow:index]) return;
     NPNoteSearchResultRow *row = self.rows[index];
     if (row.openPage) row.openPage();
-    else self.openResult(row.group.note, row.match);
+    else self.openResult(row.group.note, row.match ?: row.group.titleEditorMatch);
 }
 
 - (void)openClickedResult:(NSTableView *)sender {

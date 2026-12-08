@@ -14,6 +14,7 @@
 @property (nonatomic, strong, readwrite) NPNote *note;
 @property (nonatomic, copy, readwrite) NSString *title;
 @property (nonatomic, readwrite) NSRange titleMatchRange;
+@property (nonatomic, strong, readwrite, nullable) NPNoteSearchMatch *titleEditorMatch;
 @property (nonatomic, copy, readwrite) NSArray<NPNoteSearchMatch *> *matches;
 @end
 
@@ -61,27 +62,35 @@
 @implementation NPNoteSearchPage
 @end
 
-static NSString *TitleForText(NSString *text, NSString *fileName) {
+static NSString *TitleForText(NSString *text, NSString *fileName, NSRange *sourceRange) {
+    if (sourceRange) *sourceRange = NSMakeRange(NSNotFound, 0);
     if (fileName) return fileName;
+    __block NSRange titleRange = NSMakeRange(NSNotFound, 0);
 
     __block NSString *title = @"Untitled";
     [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
                                  options:NSStringEnumerationByLines
-                              usingBlock:^(NSString *line, __unused NSRange range, __unused NSRange enclosingRange, BOOL *stop) {
+                              usingBlock:^(NSString *line, NSRange range, __unused NSRange enclosingRange, BOOL *stop) {
         NSString *trimmed = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (trimmed.length == 0) return;
+        if (sourceRange) {
+            NSRange withinLine = [line rangeOfString:trimmed options:NSLiteralSearch];
+            titleRange = NSMakeRange(range.location + withinLine.location, withinLine.length);
+        }
         if (trimmed.length > 64) {
             NSRange prefix = [trimmed rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 64)];
+            titleRange.length = MIN(titleRange.length, prefix.length);
             trimmed = [[trimmed substringWithRange:prefix] stringByAppendingString:@"…"];
         }
         title = trimmed;
         *stop = YES;
     }];
+    if (sourceRange) *sourceRange = titleRange;
     return title;
 }
 
 NSString *NPNoteTitle(NPNote *note) {
-    return TitleForText(note.text, note.filePath.lastPathComponent);
+    return TitleForText(note.text, note.filePath.lastPathComponent, NULL);
 }
 
 static NSRange TrimmedSentenceRange(NSString *text, NSRange sentence) {
@@ -178,7 +187,8 @@ NPNoteSearchPage *NPSearchNotesPage(NSArray<NPNoteSearchSource *> *sources, NSSt
         NPNoteSearchSource *source = sources[index];
         NSString *text = source.text;
         if (cancelled && cancelled()) return nil;
-        NSString *title = TitleForText(text, source.fileName);
+        NSRange titleSourceRange;
+        NSString *title = TitleForText(text, source.fileName, &titleSourceRange);
         BOOL continuingNote = index == cursor.noteIndex && cursor.skipTitle;
         NSRange titleMatch = continuingNote ? NSMakeRange(NSNotFound, 0) :
             [title rangeOfString:needle options:NSCaseInsensitiveSearch];
@@ -215,6 +225,15 @@ NPNoteSearchPage *NPSearchNotesPage(NSArray<NPNoteSearchSource *> *sources, NSSt
             group.note = source.note;
             group.title = title;
             group.titleMatchRange = titleMatch;
+            // Filenames and generated title suffixes do not have a location in the note body.
+            if (titleSourceRange.location != NSNotFound && titleMatch.location != NSNotFound &&
+                NSMaxRange(titleMatch) <= MIN(titleSourceRange.length, title.length)) {
+                NPNoteSearchMatch *editorMatch = [NPNoteSearchMatch new];
+                editorMatch.range = NSMakeRange(titleSourceRange.location + titleMatch.location, titleMatch.length);
+                editorMatch.excerpt = title;
+                editorMatch.excerptMatchRange = titleMatch;
+                group.titleEditorMatch = editorMatch;
+            }
             group.matches = matches;
             [groups addObject:group];
         }
