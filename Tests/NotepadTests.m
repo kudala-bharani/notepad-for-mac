@@ -2363,13 +2363,31 @@ static NSButton *SettingsBreadcrumbInView(NSView *view, NSString *path) {
     return nil;
 }
 
-static BOOL SettingsHasVisibleLabel(NSView *view, NSString *label) {
-    if (view.hiddenOrHasHiddenAncestor) return NO;
-    if ([view isKindOfClass:NSTextField.class] && [((NSTextField *)view).stringValue isEqualToString:label]) return YES;
+static NSTextField *SettingsVisibleLabel(NSView *view, NSString *label) {
+    if (view.hiddenOrHasHiddenAncestor) return nil;
+    if ([view isKindOfClass:NSTextField.class] && [((NSTextField *)view).stringValue isEqualToString:label]) return (NSTextField *)view;
     for (NSView *subview in view.subviews) {
-        if (SettingsHasVisibleLabel(subview, label)) return YES;
+        NSTextField *match = SettingsVisibleLabel(subview, label);
+        if (match) return match;
     }
-    return NO;
+    return nil;
+}
+
+static BOOL SettingsHasVisibleLabel(NSView *view, NSString *label) {
+    return SettingsVisibleLabel(view, label) != nil;
+}
+
+static CGFloat GrayLuminance(CGFloat srgb) {
+    return srgb <= 0.04045 ? srgb / 12.92 : pow((srgb + 0.055) / 1.055, 2.4);
+}
+
+static CGFloat SettingsTextContrast(NSColor *foreground, CGFloat canvas) {
+    NSColor *rgb = [foreground colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (!rgb) return 0;
+    CGFloat channel = rgb.redComponent * rgb.alphaComponent + canvas * (1 - rgb.alphaComponent);
+    CGFloat text = GrayLuminance(channel);
+    CGFloat background = GrayLuminance(canvas);
+    return (MAX(text, background) + 0.05) / (MIN(text, background) + 0.05);
 }
 
 static void TypeSettingsQuery(NSSearchField *field, NSString *query) {
@@ -2520,6 +2538,20 @@ static void TestSettingsSearch(void) {
     [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:editing] byExtendingSelection:NO];
     NSButton *originalSpelling = SettingsSwitchInView(settings.view, NPSpellCheckDefaultsKey);
     Expect(originalSpelling && !originalSpelling.hiddenOrHasHiddenAncestor, @"Editing shows its spelling switch.");
+    NSTextField *spellingHint = SettingsVisibleLabel(settings.view, @"Show spelling hints and keep your words as typed.");
+    NSColor *placeholder = [search.placeholderAttributedString attribute:NSForegroundColorAttributeName
+                                                                 atIndex:0 effectiveRange:NULL];
+    for (NSAppearanceName name in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+                                   NSAppearanceNameAccessibilityHighContrastAqua,
+                                   NSAppearanceNameAccessibilityHighContrastDarkAqua]) {
+        NSAppearance *appearance = [NSAppearance appearanceNamed:name];
+        [appearance performAsCurrentDrawingAppearance:^{
+            CGFloat canvas = [name containsString:@"Dark"] ? 0.11 : 1;
+            Expect(SettingsTextContrast(placeholder, canvas) >= 4.5 &&
+                   SettingsTextContrast(spellingHint.textColor, canvas) >= 4.5,
+                   [NSString stringWithFormat:@"Settings search and descriptions meet 4.5:1 contrast in %@.", name]);
+        }];
+    }
     [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:tabs] byExtendingSelection:NO];
 
     [settings focusSearch];
