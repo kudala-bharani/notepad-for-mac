@@ -2,8 +2,18 @@
 #import <CommonCrypto/CommonDigest.h>
 #import "LiveMarkdown.h"
 #include <math.h>
+#include <string.h>
 
 static NSString *const NPSessionErrorDomain = @"com.kudala.notepad.session";
+
+typedef NS_OPTIONS(NSUInteger, NPFileTextOptions) {
+    NPFileTextHasByteOrderMark = 1 << 0,
+    NPFileTextUsesCRLF = 1 << 1,
+};
+
+static const unsigned char NPUTF8BOM[] = {0xef, 0xbb, 0xbf};
+static const unsigned char NPUTF16LEBOM[] = {0xff, 0xfe};
+static const unsigned char NPUTF16BEBOM[] = {0xfe, 0xff};
 
 BOOL NPPathUsesMarkdown(NSString *path) {
     NSString *extension = path.pathExtension.lowercaseString;
@@ -61,8 +71,52 @@ static NSData *NPFileContentDigest(NSData *contents) {
     return [NSData dataWithBytes:digest length:sizeof(digest)];
 }
 
+static BOOL NPTextUsesCRLF(NSString *text) {
+    NSCharacterSet *newlines = NSCharacterSet.newlineCharacterSet;
+    BOOL found = NO;
+    for (NSUInteger offset = 0; offset < text.length;) {
+        NSRange newline = [text rangeOfCharacterFromSet:newlines options:0 range:NSMakeRange(offset, text.length - offset)];
+        if (newline.location == NSNotFound) break;
+        NSUInteger index = newline.location;
+        if (index + 1 >= text.length || [text characterAtIndex:index] != '\r' ||
+            [text characterAtIndex:index + 1] != '\n') return NO;
+        found = YES;
+        offset = index + 2;
+    }
+    return found;
+}
+
+static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encoding, NPFileTextOptions *options) {
+    const unsigned char *bytes = contents.bytes;
+    NSUInteger prefixLength = 0;
+    NSStringEncoding detectedEncoding = NSUTF8StringEncoding;
+    if (contents.length >= sizeof(NPUTF8BOM) && memcmp(bytes, NPUTF8BOM, sizeof(NPUTF8BOM)) == 0) {
+        prefixLength = sizeof(NPUTF8BOM);
+    } else if (contents.length >= sizeof(NPUTF16LEBOM) && memcmp(bytes, NPUTF16LEBOM, sizeof(NPUTF16LEBOM)) == 0) {
+        prefixLength = sizeof(NPUTF16LEBOM);
+        detectedEncoding = NSUTF16LittleEndianStringEncoding;
+    } else if (contents.length >= sizeof(NPUTF16BEBOM) && memcmp(bytes, NPUTF16BEBOM, sizeof(NPUTF16BEBOM)) == 0) {
+        prefixLength = sizeof(NPUTF16BEBOM);
+        detectedEncoding = NSUTF16BigEndianStringEncoding;
+    }
+
+    NSString *text = [[NSString alloc] initWithBytes:prefixLength ? bytes + prefixLength : bytes
+                                            length:contents.length - prefixLength encoding:detectedEncoding];
+    unichar nullCharacter = 0;
+    NSString *nullString = [NSString stringWithCharacters:&nullCharacter length:1];
+    if (!text || [text rangeOfString:nullString].location != NSNotFound) return nil;
+
+    if (encoding) *encoding = detectedEncoding;
+    if (options) {
+        *options = prefixLength ? NPFileTextHasByteOrderMark : 0;
+        if (NPTextUsesCRLF(text)) *options |= NPFileTextUsesCRLF;
+    }
+    return text;
+}
+
 @interface NPNote ()
 @property (nonatomic, copy, readwrite, nullable) NSData *fileContentDigest;
+@property (nonatomic, copy, nullable) NSNumber *fileTextOptions;
 @end
 
 @implementation NPNote
@@ -86,6 +140,7 @@ static NSData *NPFileContentDigest(NSData *contents) {
     self.fileModificationDate = date;
     self.fileContentDigest = NPFileContentDigest(contents);
     self.needsFileRefresh = NO;
+    [self adoptFileTextFormatIfNeededFromContents:contents];
 }
 
 - (BOOL)matchesFileSnapshotWithContents:(NSData *)contents modificationDate:(NSDate *)date {
@@ -99,32 +154,28 @@ static NSData *NPFileContentDigest(NSData *contents) {
     if (!contents) return NPFileReadFailed;
 
     NSData *digest = NPFileContentDigest(contents);
-    if ([self.filePath isEqualToString:url.path] && [self.fileContentDigest isEqualToData:digest]) {
-        self.fileModificationDate = date;
-        self.needsFileRefresh = NO;
-        return NPFileReadUnchanged;
-    }
-
-    NSStringEncoding encoding = NSUTF8StringEncoding;
-    const unsigned char *bytes = contents.bytes;
-    if (contents.length >= 2 && ((bytes[0] == 0xff && bytes[1] == 0xfe) || (bytes[0] == 0xfe && bytes[1] == 0xff))) {
-        encoding = NSUTF16StringEncoding;
-    }
-    NSString *text = [[NSString alloc] initWithData:contents encoding:encoding];
-    unichar nullCharacter = 0;
-    NSString *nullString = [NSString stringWithCharacters:&nullCharacter length:1];
-    if (!text || [text rangeOfString:nullString].location != NSNotFound) {
-        if (error) *error = [NSError errorWithDomain:@"Notepad" code:1 userInfo:@{
-            NSLocalizedDescriptionKey: @"Choose a UTF-8 plain-text file or a UTF-16 text file with a byte-order mark."
-        }];
-        return NPFileReadFailed;
+    BOOL unchanged = [self.filePath isEqualToString:url.path] && [self.fileContentDigest isEqualToData:digest];
+    NSString *text = nil;
+    if (!unchanged || !self.fileTextOptions) {
+        NSStringEncoding encoding;
+        NPFileTextOptions options;
+        text = NPDecodeFileContents(contents, &encoding, &options);
+        if (!text) {
+            if (error) *error = [NSError errorWithDomain:@"Notepad" code:1 userInfo:@{
+                NSLocalizedDescriptionKey: @"Choose a UTF-8 plain-text file or a UTF-16 text file with a byte-order mark."
+            }];
+            return NPFileReadFailed;
+        }
+        self.fileEncoding = encoding;
+        self.fileTextOptions = @(options);
     }
 
     self.filePath = url.path;
     self.fileModificationDate = date;
     self.fileContentDigest = digest;
-    self.fileEncoding = encoding;
     self.needsFileRefresh = NO;
+    if (unchanged) return NPFileReadUnchanged;
+
     self.text = text;
     self.formatting = nil;
     self.needsMarkdownImport = NPPathUsesMarkdown(self.filePath);
@@ -140,6 +191,61 @@ static NSData *NPFileContentDigest(NSData *contents) {
     NSURL *url = [NSURL fileURLWithPath:self.filePath];
     return [self readFileFromURL:url error:NULL] == NPFileReadUpdated;
 }
+
+- (NSString *)textFromFileSnapshot {
+    if (!self.filePath) return nil;
+    NSURL *url = [NSURL fileURLWithPath:self.filePath];
+    NSDate *date = NPFileModificationDate(url);
+    if (![self.fileModificationDate isEqualToDate:date]) return nil;
+    NSData *contents = [NSData dataWithContentsOfURL:url];
+    if (!contents || (self.fileContentDigest && ![self matchesFileSnapshotWithContents:contents modificationDate:date])) return nil;
+    return NPDecodeFileContents(contents, NULL, NULL);
+}
+
+- (void)adoptFileTextFormatIfNeededFromContents:(NSData *)contents {
+    if (self.fileTextOptions) return;
+    NSStringEncoding encoding;
+    NPFileTextOptions options;
+    if (NPDecodeFileContents(contents, &encoding, &options)) {
+        self.fileEncoding = encoding;
+        self.fileTextOptions = @(options);
+    }
+}
+
+- (NSData *)encodedFileContentsForText:(NSString *)text normalizedText:(NSString **)normalizedText {
+    NPFileTextOptions options = self.fileTextOptions.unsignedIntegerValue;
+    if (options & NPFileTextUsesCRLF) {
+        text = [text stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+        text = [text stringByReplacingOccurrencesOfString:@"\n" withString:@"\r\n"];
+    }
+    if (normalizedText) *normalizedText = text;
+    NSData *contents = [text dataUsingEncoding:self.fileEncoding];
+    if (!contents || !(options & NPFileTextHasByteOrderMark)) return contents;
+
+    const unsigned char *prefix;
+    NSUInteger prefixLength;
+    switch (self.fileEncoding) {
+        case NSUTF8StringEncoding:
+            prefix = NPUTF8BOM;
+            prefixLength = sizeof(NPUTF8BOM);
+            break;
+        case NSUTF16LittleEndianStringEncoding:
+            prefix = NPUTF16LEBOM;
+            prefixLength = sizeof(NPUTF16LEBOM);
+            break;
+        case NSUTF16BigEndianStringEncoding:
+            prefix = NPUTF16BEBOM;
+            prefixLength = sizeof(NPUTF16BEBOM);
+            break;
+        default:
+            return contents;
+    }
+    NSMutableData *encoded = [NSMutableData dataWithCapacity:prefixLength + contents.length];
+    [encoded appendBytes:prefix length:prefixLength];
+    [encoded appendData:contents];
+    return encoded;
+}
+
 
 - (BOOL)useMarkdownRepresentation:(BOOL)enabled
               readOriginalSource:(NSString *(^)(void))readOriginalSource {
@@ -192,6 +298,7 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
         @"fileModificationDate": modificationDate,
         @"fileContentDigest": (id)[note.fileContentDigest base64EncodedStringWithOptions:0] ?: NSNull.null,
         @"fileEncoding": @(note.fileEncoding),
+        @"fileTextOptions": (id)note.fileTextOptions ?: NSNull.null,
         @"dirty": @(note.dirty),
         @"pinned": @(note.pinned),
         @"markdownEnabled": @(note.needsMarkdownImport),
@@ -213,6 +320,7 @@ static NPNote *NPDecodeNote(id value) {
     id modificationDate = value[@"fileModificationDate"];
     id fileContentDigest = value[@"fileContentDigest"];
     id fileEncoding = value[@"fileEncoding"];
+    NSUInteger fileTextOptions;
     id dirty = value[@"dirty"];
     id pinned = value[@"pinned"];
     id markdownEnabled = value[@"markdownEnabled"];
@@ -248,6 +356,10 @@ static NPNote *NPDecodeNote(id value) {
         if (digest.length == CC_SHA256_DIGEST_LENGTH) note.fileContentDigest = digest;
     }
     note.fileEncoding = encoding;
+    if (note.filePath && NPReadUnsigned(value[@"fileTextOptions"], &fileTextOptions) &&
+        fileTextOptions <= (NPFileTextHasByteOrderMark | NPFileTextUsesCRLF)) {
+        note.fileTextOptions = @(fileTextOptions);
+    }
     note.dirty = [dirty boolValue];
     note.needsFileRefresh = note.filePath != nil && !note.dirty;
     note.needsMarkdownImport = markdownEnabled ? [markdownEnabled boolValue] : NPPathUsesMarkdown(note.filePath);
