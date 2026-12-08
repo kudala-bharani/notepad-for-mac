@@ -114,3 +114,9 @@ NSUInteger NPListLevelAt(NSAttributedString *text, NSUInteger location) {
     id value = [text attribute:NPListLevelAttribute atIndex:location effectiveRange:NULL];
     return ReadUnsignedNumber(value, &level) && level <= NPMaxListLevel ? level : 0;
 }
+
+NSUInteger NPTrailingListLevelFromSnapshot(NSDictionary *snapshot) {
+    id value = snapshot[@"trailingListLevel"];
+    if (![value isKindOfClass:NSNumber.class] || [value integerValue] < 0) return 0;
+    return MIN(NPMaxListLevel, [value unsignedIntegerValue]);
+}

@@ -1,5 +1,6 @@
 #import "SessionStore.h"
 #import <CommonCrypto/CommonDigest.h>
+#import "LiveMarkdown.h"
 #include <math.h>
 
 static NSString *const NPSessionErrorDomain = @"com.kudala.notepad.session";
@@ -138,6 +139,42 @@ static NSData *NPFileContentDigest(NSData *contents) {
     if (self.dirty || !self.filePath) return NO;
     NSURL *url = [NSURL fileURLWithPath:self.filePath];
     return [self readFileFromURL:url error:NULL] == NPFileReadUpdated;
+}
+
+- (BOOL)useMarkdownRepresentation:(BOOL)enabled
+              readOriginalSource:(NSString *(^)(void))readOriginalSource {
+    if (!NPPathUsesMarkdown(self.filePath) || enabled != self.needsMarkdownImport) return NO;
+
+    NSString *previousText = self.text;
+    NPBlockStyle trailing;
+    NSUInteger level = NPTrailingListLevelFromSnapshot(self.formatting);
+    if (enabled) {
+        NSString *source = self.text;
+        if (NPHasMarkdownFormatting(self.formatting)) {
+            // Combine literal Markdown with formatting created in the plain editor, such as checklist items.
+            NSAttributedString *mixed = NPTextWithFormatting(self.text, self.formatting, &trailing);
+            source = NPEncodeMarkdownWithOptions(mixed, trailing, level, YES);
+        }
+        NSAttributedString *decoded = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+        self.markdownSource = source;
+        self.text = decoded.string;
+        NSMutableDictionary *formatting = [NPFormattingSnapshot(decoded, trailing) mutableCopy];
+        if (level) formatting[@"trailingListLevel"] = @(level);
+        self.formatting = formatting;
+    } else {
+        NSAttributedString *document = NPTextWithFormatting(self.text, self.formatting, &trailing);
+        NSString *source = self.markdownSource;
+        if (!source && readOriginalSource) source = readOriginalSource();
+        self.text = NPEncodeMarkdownPreservingSource(document, trailing, level, NO, source);
+        self.markdownSource = nil;
+        self.formatting = nil;
+    }
+    self.needsMarkdownImport = !enabled;
+
+    NSRange selection = self.selection;
+    NSUInteger location = selection.location == previousText.length ? self.text.length : MIN(selection.location, self.text.length);
+    self.selection = NSMakeRange(location, MIN(selection.length, self.text.length - location));
+    return YES;
 }
 
 @end

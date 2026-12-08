@@ -34,6 +34,7 @@ extern NSAttributedStringKey const NPListLevelAttribute;
 extern const NSUInteger NPMaxListLevel;
 
 NSUInteger NPListLevelAt(NSAttributedString *text, NSUInteger location);
+NSUInteger NPTrailingListLevelFromSnapshot(NSDictionary * _Nullable snapshot);
 
 NSDictionary<NSString *, id> *NPFormattingSnapshot(NSAttributedString *text, NPBlockStyle trailingBlock);
 BOOL NPHasMarkdownFormatting(NSDictionary * _Nullable snapshot);

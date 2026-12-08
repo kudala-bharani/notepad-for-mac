@@ -85,12 +85,6 @@
 }
 @end
 
-static NSUInteger SavedListLevel(NSDictionary *formatting) {
-    id value = formatting[@"trailingListLevel"];
-    if (![value isKindOfClass:NSNumber.class] || [value integerValue] < 0) return 0;
-    return MIN(NPMaxListLevel, [value unsignedIntegerValue]);
-}
-
 static const CGFloat NPChromeHeight = 52;
 static const CGFloat NPUpdateButtonWidth = 44;
 static const CGFloat NPUpdateButtonHeight = 28;
@@ -318,6 +312,7 @@ static const CGFloat NPCardRadius = 10;
 - (void)showError:(NSError *)error title:(NSString *)title;
 - (void)readSettings;
 - (void)applySettings;
+- (void)updateMarkdownRepresentationForNote:(NPNote *)note;
 - (void)updateWordWrap:(BOOL)wrap;
 - (void)formatBlock:(NSMenuItem *)sender;
 - (void)formatInline:(NSMenuItem *)sender;
@@ -643,6 +638,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL wasReorderingEnabled = self.dragToReorderTabs;
     BOOL wasSidebar = self.showsTabsInSidebar;
     BOOL wasPinningEnabled = self.pinsTabs;
+    BOOL wasMarkdownEnabled = self.markdownEnabled;
     [self readSettings];
     [self applyTheme];
     [self applyEditorTypography];
@@ -655,6 +651,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [self dismissNoteSearch];
+    if (self.markdownEnabled != wasMarkdownEnabled) {
+        for (NPNote *note in self.session.notes) [self updateMarkdownRepresentationForNote:note];
+    }
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
     else if (self.showsTabsInSidebar != wasSidebar || self.dragToReorderTabs != wasReorderingEnabled ||
              self.pinsTabs != wasPinningEnabled) [self refreshTabs];
@@ -1419,10 +1418,47 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     scroll.hasHorizontalScroller = !wrap;
 }
 
+- (NSString *)originalMarkdownSourceForNote:(NPNote *)note {
+    if (note.markdownSource || !NPPathUsesMarkdown(note.filePath)) return note.markdownSource;
+    // Older sessions have no saved source. Only borrow it from the file version recorded by the session.
+    NSURL *file = [NSURL fileURLWithPath:note.filePath];
+    NSDate *date = NPFileModificationDate(file);
+    if (![note.fileModificationDate isEqualToDate:date]) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:file];
+    if (!data || (note.fileContentDigest && ![note matchesFileSnapshotWithContents:data modificationDate:date])) return nil;
+    return [[NSString alloc] initWithData:data encoding:note.fileEncoding];
+}
+
+- (void)updateMarkdownRepresentationForNote:(NPNote *)note {
+    NSString *previousText = note.text;
+    NSDictionary *previousFormatting = note.formatting ?: @{};
+    if (![note useMarkdownRepresentation:self.markdownEnabled readOriginalSource:^{
+        return [self originalMarkdownSourceForNote:note];
+    }]) return;
+
+    NPLiveEditor *editor = (NPLiveEditor *)self.editors[note.identifier].documentView;
+    if (editor && (![previousText isEqualToString:note.text] || ![previousFormatting isEqual:note.formatting ?: @{}])) {
+        NPBlockStyle trailing;
+        NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, &trailing);
+        id<NSTextViewDelegate> delegate = editor.delegate;
+        editor.delegate = nil;
+        [editor breakUndoCoalescing];
+        // Stored undo ranges belong to the previous representation.
+        [editor.tabUndoManager removeAllActions];
+        [editor loadDocument:document trailingBlock:trailing listLevel:NPTrailingListLevelFromSnapshot(note.formatting)];
+        [editor setSelectedRange:note.selection];
+        [editor refreshTypingAttributes];
+        [editor scrollRangeToVisible:note.selection];
+        editor.delegate = delegate;
+    }
+    [self scheduleSave];
+}
+
 - (NSScrollView *)editorForNote:(NPNote *)note {
     NSScrollView *scroll = self.editors[note.identifier];
+    if (!scroll && [note refreshFileIfNeeded]) [self scheduleSave];
+    [self updateMarkdownRepresentationForNote:note];
     if (scroll) return scroll;
-    if ([note refreshFileIfNeeded]) [self scheduleSave];
     NSRect rect = self.editorHost.bounds;
     scroll = [[NSScrollView alloc] initWithFrame:rect];
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -1458,20 +1494,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     text.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
     text.verticallyResizable = YES;
     text.accessibilityLabel = @"Note editor";
-    NPBlockStyle trailingBlock = NPBlockBody;
-    NSUInteger trailingListLevel = 0;
-    NSAttributedString *document;
-    if (self.markdownEnabled && !note.formatting.count && note.needsMarkdownImport) {
-        // Keep task metadata from the file even when checkbox controls are hidden.
-        note.markdownSource = note.text;
-        document = NPDecodeMarkdownWithListLevel(note.text, &trailingBlock, &trailingListLevel);
-        note.text = document.string;
-        note.needsMarkdownImport = NO;
-        [self scheduleSave];
-    } else {
-        document = NPTextWithFormatting(note.text, note.formatting, &trailingBlock);
-        trailingListLevel = SavedListLevel(note.formatting);
-    }
+    NPBlockStyle trailingBlock;
+    NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, &trailingBlock);
+    NSUInteger trailingListLevel = NPTrailingListLevelFromSnapshot(note.formatting);
     NSUInteger caret = MIN(note.selection.location, document.length);
     note.selection = NSMakeRange(caret, MIN(note.selection.length, document.length - caret));
     [text loadDocument:document trailingBlock:trailingBlock listLevel:trailingListLevel];
@@ -1854,20 +1879,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL refreshedFile = NO;
     for (NPNote *note in self.session.notes) {
         if ([note refreshFileIfNeeded]) refreshedFile = YES;
+        [self updateMarkdownRepresentationForNote:note];
     }
     if (refreshedFile) [self scheduleSave];
-
-    NSArray<NPNoteSearchGroup *> *groups;
-    if (self.markdownEnabled) {
-        // A restored Markdown tab may not have built its editor yet. Search the text it will display.
-        groups = NPSearchNotesWithText(self.session.notes, query, ^NSString *(NPNote *note) {
-            return !note.formatting.count && note.needsMarkdownImport ?
-                NPDecodeMarkdownWithListLevel(note.text, NULL, NULL).string : note.text;
-        });
-    } else {
-        groups = NPSearchNotes(self.session.notes, query);
-    }
-    [popup showGroups:groups];
+    [popup showGroups:NPSearchNotes(self.session.notes, query)];
 }
 
 - (void)dismissNoteSearch {
@@ -2171,15 +2186,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (markdownFile && (NPHasMarkdownFormatting(note.formatting) || !preservesMarkdownSource)) {
         NPBlockStyle trailing = NPBlockBody;
         NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, &trailing);
-        NSString *originalSource = note.markdownSource;
-        if (!originalSource && !preservesMarkdownSource && NPPathUsesMarkdown(note.filePath)) {
-            // Older sessions have no saved source. Only borrow it from the file version recorded by the session.
-            NSURL *openedFile = [NSURL fileURLWithPath:note.filePath];
-            if ([note.fileModificationDate isEqualToDate:NPFileModificationDate(openedFile)]) {
-                originalSource = [NSString stringWithContentsOfURL:openedFile encoding:note.fileEncoding error:NULL];
-            }
-        }
-        content = NPEncodeMarkdownPreservingSource(document, trailing, SavedListLevel(note.formatting),
+        NSString *originalSource = preservesMarkdownSource ? nil : [self originalMarkdownSourceForNote:note];
+        content = NPEncodeMarkdownPreservingSource(document, trailing, NPTrailingListLevelFromSnapshot(note.formatting),
                                                    preservesMarkdownSource, originalSource);
     }
     NSData *data = [content dataUsingEncoding:note.fileEncoding];
