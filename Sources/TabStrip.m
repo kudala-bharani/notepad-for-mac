@@ -788,8 +788,8 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
         }
     }
     [self setHoveredTab:hovered];
-    // The insertion cursor can persist as the pointer moves off the editor.
-    if (hovered && self.showsTabsInSidebar) [NSCursor.arrowCursor set];
+    // The sidebar owns the cursor in the space between its controls too.
+    if (self.showsTabsInSidebar) [NSCursor.arrowCursor set];
 }
 
 - (NSView *)hitTest:(NSPoint)point {

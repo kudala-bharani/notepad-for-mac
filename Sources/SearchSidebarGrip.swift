@@ -51,37 +51,45 @@ private struct ResizeEdgeCursor: NSViewRepresentable {
         var released = 0
         private(set) var inside = false
 
+        private var resizeRegion: NSRect { bounds.intersection(visibleRect) }
+
         func resync() {
             guard let window else { return set(false) }
             let spot = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            set(bounds.contains(spot))
+            set(resizeRegion.contains(spot))
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func resetCursorRects() {
-            addCursorRect(bounds, cursor: .resizeLeftRight)
+            let region = resizeRegion
+            if !region.isEmpty { addCursorRect(region, cursor: .resizeLeftRight) }
         }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInActiveApp, .inVisibleRect],
-                owner: self, userInfo: nil))
+            let region = resizeRegion
+            if !region.isEmpty {
+                addTrackingArea(NSTrackingArea(
+                    rect: region,
+                    options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInActiveApp],
+                    owner: self, userInfo: nil))
+            }
             window?.invalidateCursorRects(for: self)
         }
 
-        override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-        override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-
-        override func mouseEntered(with event: NSEvent) {
-            NSCursor.resizeLeftRight.set()
-            set(true)
-        }
-
+        override func cursorUpdate(with event: NSEvent) { updateCursor(with: event) }
+        override func mouseMoved(with event: NSEvent) { updateCursor(with: event) }
+        override func mouseEntered(with event: NSEvent) { updateCursor(with: event) }
         override func mouseExited(with event: NSEvent) { set(false) }
+
+        private func updateCursor(with event: NSEvent) {
+            // An overlapping tracking event can arrive outside the cursor rect.
+            let overGrip = resizeRegion.contains(convert(event.locationInWindow, from: nil))
+            if overGrip { NSCursor.resizeLeftRight.set() }
+            set(overGrip)
+        }
 
         private func set(_ on: Bool) {
             guard on != inside else { return }
