@@ -190,16 +190,10 @@ static const CGFloat NPCardRadius = 10;
 
 - (void)layout {
     [super layout];
-    CGFloat width = NSWidth(self.bounds);
     NSRect bounds = self.bounds;
     self.selectButton.frame = bounds;
     self.face.frame = bounds;
-    if ([self.symbol isEqualToString:@"pin.fill"]) {
-        self.closeButton.frame = NSMakeRect(0, 0, 23, NSHeight(bounds));
-    } else {
-        self.closeButton.frame = NSMakeRect(self.isCompact ? (width - 30) / 2 : width - 30,
-                                           0, 30, NSHeight(bounds));
-    }
+    self.closeButton.frame = NPTabCloseButtonRect(bounds, [self.symbol isEqualToString:@"pin.fill"], self.isCompact);
     [self updateFace];
 }
 

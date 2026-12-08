@@ -5,6 +5,13 @@
 #import <QuartzCore/CATransaction.h>
 #import <QuartzCore/CAMediaTimingFunction.h>
 
+NSRect NPTabCloseButtonRect(NSRect bounds, BOOL pinned, BOOL compact) {
+    CGFloat preferredWidth = compact ? 16 : (pinned ? 23 : 30);
+    CGFloat width = MIN(NSWidth(bounds), preferredWidth);
+    return NSMakeRect(pinned ? NSMinX(bounds) : NSMaxX(bounds) - width,
+                      NSMinY(bounds), width, NSHeight(bounds));
+}
+
 BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealRect,
                               BOOL sidebar, BOOL isVisible, BOOL fullscreen, BOOL atScreenEdge) {
     if (!NSPointInRect(point, windowBounds)) return NO;
