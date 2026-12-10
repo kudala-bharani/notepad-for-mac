@@ -2,9 +2,9 @@
 
 <img src="Resources/Notepad.png" alt="Notepad for Mac logo" width="160">
 
-I missed Windows Notepad after switching to a Mac, so I built the notepad I wanted.
+Notepad for Mac is a free, open-source Windows Notepad alternative built for macOS. It’s a lightweight plain-text editor with a clean Mac design, tabs, and drafts that reopen where you left off.
 
-Notepad for Mac is a native macOS app for quick notes and plain-text files. Write in a simple editor, open a tab when you need another note, and turn on writing tools in Settings when you want them.
+I missed Windows Notepad after switching to a Mac, so I built the notepad I wanted. Open it for a quick note or a plain-text file, and turn on extras like Markdown, checklists, or a Kanban board in Settings when you need them.
 
 **[Download Notepad 1.8.5 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.5-preview/Notepad-1.8.5.dmg)**
 
