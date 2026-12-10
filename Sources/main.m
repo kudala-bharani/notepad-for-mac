@@ -7,6 +7,7 @@
 #import "LiveMarkdown.h"
 #import "NoteSearchPopup.h"
 #import "NotepadSettings.h"
+#import "NotepadShortcuts.h"
 #import "KanbanBoard.h"
 #import "KanbanView.h"
 #import "SessionStore.h"
@@ -96,6 +97,8 @@ static const CGFloat NPSidebarMinEditorWidth = 216;
 static NSString *const NPSidebarWidthDefaultsKey = @"NotepadSidebarWidth";
 static const CGFloat NPCardGap = 8;
 static const CGFloat NPCardRadius = 10;
+static const NSTimeInterval NPSidebarRevealDuration = 0.24;
+static const NSTimeInterval NPSidebarHideDuration = 0.20;
 
 @interface NPTab : NSView
 @property (nonatomic, strong) NSButton *selectButton;
@@ -220,6 +223,7 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic) BOOL tabRevealTargetVisible;
 @property (nonatomic) BOOL tabNavigationTargetVisible;
 @property (nonatomic) NSUInteger tabPeekAnimationGeneration;
+@property (nonatomic, strong) NSTimer *sidebarInsetTimer;
 @property (nonatomic, strong) id tabRevealEventMonitor;
 @property (nonatomic, strong) NSMenuItem *keepTabsVisibleItem;
 @property (nonatomic) BOOL keepsTabsVisible;
@@ -232,7 +236,6 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSLayoutConstraint *editorTop;
 @property (nonatomic, strong) NSLayoutConstraint *editorBelowTabs;
 @property (nonatomic, strong) NSLayoutConstraint *editorLeading;
-@property (nonatomic, strong) NSLayoutConstraint *editorBesideSidebar;
 @property (nonatomic, strong) NSLayoutConstraint *editorTrailing;
 @property (nonatomic, strong) NSLayoutConstraint *editorBottom;
 @property (nonatomic) CGFloat trafficLightSpacing;
@@ -243,6 +246,7 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NPFeatureOverview *featureOverview;
 @property (nonatomic) BOOL showsFeatureOverviewOnLaunch;
 @property (nonatomic, strong) NPSettingsViewController *settingsController;
+@property (nonatomic, weak) NSButton *addTabButton;
 @property (nonatomic, strong) NPTab *settingsTab;
 @property (nonatomic, strong) NPTab *kanbanTab;
 @property (nonatomic, strong) NPKanbanView *kanbanView;
@@ -294,6 +298,8 @@ static const CGFloat NPCardRadius = 10;
 @property (nonatomic, strong) NSError *loadError;
 @property (nonatomic) BOOL needsSave;
 - (void)selectNote:(NPNote *)note;
+- (void)updateEditorSidebarInset;
+- (void)updateEditorTabInsetsAnimated:(BOOL)animated;
 - (void)updateTabRevealAtPoint:(NSPoint)windowPoint;
 - (void)scheduleSave;
 - (BOOL)openURL:(NSURL *)url;
@@ -328,6 +334,37 @@ static NSMenuItem *MenuItem(NSString *title, SEL action, NSString *key,
     item.keyEquivalentModifierMask = modifiers;
     item.target = target;
     return item;
+}
+
+@interface NPShortcutMenuItem : NSMenuItem
+@property (nonatomic, strong) NPShortcut *shortcut;
+@property (nonatomic) BOOL alternateShortcut;
+@end
+
+@implementation NPShortcutMenuItem
+@end
+
+static NPShortcutMenuItem *ShortcutMenuItem(NSString *identifier, NSString *title, SEL action, id target) {
+    NPShortcutMenuItem *item = [[NPShortcutMenuItem alloc] initWithTitle:title action:action keyEquivalent:@""];
+    item.target = target;
+    item.shortcut = NPShortcutWithIdentifier(identifier);
+    return item;
+}
+
+static void ApplyMenuShortcuts(NSMenu *menu, NSUserDefaults *defaults) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item isKindOfClass:NPShortcutMenuItem.class]) {
+            NPShortcutMenuItem *shortcutItem = (NPShortcutMenuItem *)item;
+            NPApplyShortcutToMenuItem(shortcutItem, shortcutItem.shortcut, defaults, shortcutItem.alternateShortcut);
+        }
+        if (item.submenu) ApplyMenuShortcuts(item.submenu, defaults);
+    }
+}
+
+static void ApplyShortcutToolTip(NSButton *button, NSString *title, NSString *identifier) {
+    NPShortcut *shortcut = NPShortcutWithIdentifier(identifier);
+    NSString *binding = NPShortcutDisplayString(shortcut, NSUserDefaults.standardUserDefaults);
+    button.toolTip = [NSString stringWithFormat:@"%@ (%@)", title, binding];
 }
 
 static NSMenu *Submenu(NSMenu *parent, NSString *title) {
@@ -372,6 +409,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
                                                                           updaterDelegate:nil
                                                                         userDriverDelegate:self];
         NPRegisterSettingsDefaults(defaults);
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(shortcutsDidChange:)
+                                                    name:NPShortcutsDidChangeNotification object:defaults];
         [self readSettings];
         if (self.restoresTabs) {
             NSString *selectedID = _session.selectedID;
@@ -384,68 +423,71 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     return self;
 }
 
+- (void)shortcutsDidChange:(NSNotification *)notification {
+    ApplyMenuShortcuts(NSApp.mainMenu, NSUserDefaults.standardUserDefaults);
+    ApplyShortcutToolTip(self.addTabButton, @"New Tab", @"new-tab");
+    ApplyShortcutToolTip(self.tabStrip.searchButton, @"Search across notes", @"find");
+}
+
 - (void)installMenus {
-    NSEventModifierFlags cmd = NSEventModifierFlagCommand;
-    NSEventModifierFlags shift = NSEventModifierFlagShift;
-    NSEventModifierFlags option = NSEventModifierFlagOption;
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@""];
     NSMenu *app = Submenu(bar, @"Notepad");
     [app addItem:MenuItem(@"About Notepad", @selector(orderFrontStandardAboutPanel:), @"", 0, NSApp)];
     [app addItem:MenuItem(@"Check for Updates…", @selector(checkForUpdates:), @"", 0, self.updaterController)];
     [app addItem:NSMenuItem.separatorItem];
-    [app addItem:MenuItem(@"Settings…", @selector(showSettings:), @",", cmd, self)];
+    [app addItem:ShortcutMenuItem(@"settings", @"Settings…", @selector(showSettings:), self)];
     [app addItem:NSMenuItem.separatorItem];
-    [app addItem:MenuItem(@"Hide Notepad", @selector(hide:), @"h", cmd, NSApp)];
-    [app addItem:MenuItem(@"Hide Others", @selector(hideOtherApplications:), @"h", cmd | option, NSApp)];
+    [app addItem:ShortcutMenuItem(@"hide", @"Hide Notepad", @selector(hide:), NSApp)];
+    [app addItem:ShortcutMenuItem(@"hide-others", @"Hide Others", @selector(hideOtherApplications:), NSApp)];
     [app addItem:MenuItem(@"Show All", @selector(unhideAllApplications:), @"", 0, NSApp)];
     [app addItem:NSMenuItem.separatorItem];
-    [app addItem:MenuItem(@"Quit Notepad", @selector(terminate:), @"q", cmd, NSApp)];
+    [app addItem:ShortcutMenuItem(@"quit", @"Quit Notepad", @selector(terminate:), NSApp)];
 
     NSMenu *file = Submenu(bar, @"File");
-    [file addItem:MenuItem(@"New Tab", @selector(newTab:), @"t", cmd, self)];
-    [file addItem:MenuItem(@"New", @selector(newTab:), @"n", cmd, self)];
-    [file addItem:MenuItem(@"Open…", @selector(openFiles:), @"o", cmd, self)];
+    [file addItem:ShortcutMenuItem(@"new-tab", @"New Tab", @selector(newTab:), self)];
+    [file addItem:ShortcutMenuItem(@"new", @"New", @selector(newTab:), self)];
+    [file addItem:ShortcutMenuItem(@"open", @"Open…", @selector(openFiles:), self)];
     [file addItem:NSMenuItem.separatorItem];
-    [file addItem:MenuItem(@"Save", @selector(saveFile:), @"s", cmd, self)];
-    [file addItem:MenuItem(@"Save As…", @selector(saveFileAs:), @"s", cmd | shift, self)];
+    [file addItem:ShortcutMenuItem(@"save", @"Save", @selector(saveFile:), self)];
+    [file addItem:ShortcutMenuItem(@"save-as", @"Save As…", @selector(saveFileAs:), self)];
     [file addItem:NSMenuItem.separatorItem];
-    [file addItem:MenuItem(@"Close Tab", @selector(closeTab:), @"w", cmd, self)];
-    [file addItem:MenuItem(@"Reopen Closed Tab", @selector(reopenTab:), @"t", cmd | shift, self)];
-    [file addItem:MenuItem(@"Restore Saved Tabs", @selector(restoreSavedTabs:), @"", 0, self)];
-    [file addItem:MenuItem(@"Close Window", @selector(performClose:), @"w", cmd | shift, nil)];
+    [file addItem:ShortcutMenuItem(@"close-tab", @"Close Tab", @selector(closeTab:), self)];
+    [file addItem:ShortcutMenuItem(@"reopen-tab", @"Reopen Closed Tab", @selector(reopenTab:), self)];
+    [file addItem:ShortcutMenuItem(@"restore-tabs", @"Restore Saved Tabs", @selector(restoreSavedTabs:), self)];
+    [file addItem:ShortcutMenuItem(@"close-window", @"Close Window", @selector(performClose:), nil)];
 
     NSMenu *edit = Submenu(bar, @"Edit");
-    [edit addItem:MenuItem(@"Undo", @selector(undo:), @"z", cmd, nil)];
-    [edit addItem:MenuItem(@"Redo", @selector(redo:), @"z", cmd | shift, nil)];
+    [edit addItem:ShortcutMenuItem(@"undo", @"Undo", @selector(undo:), nil)];
+    [edit addItem:ShortcutMenuItem(@"redo", @"Redo", @selector(redo:), nil)];
     [edit addItem:NSMenuItem.separatorItem];
-    [edit addItem:MenuItem(@"Cut", @selector(cut:), @"x", cmd, nil)];
-    [edit addItem:MenuItem(@"Copy", @selector(copy:), @"c", cmd, nil)];
-    [edit addItem:MenuItem(@"Paste", @selector(paste:), @"v", cmd, nil)];
-    self.pasteMarkdownItem = MenuItem(@"Paste as Markdown", @selector(pasteMarkdown:), @"v", cmd | option | shift, self);
+    [edit addItem:ShortcutMenuItem(@"cut", @"Cut", @selector(cut:), nil)];
+    [edit addItem:ShortcutMenuItem(@"copy", @"Copy", @selector(copy:), nil)];
+    [edit addItem:ShortcutMenuItem(@"paste", @"Paste", @selector(paste:), nil)];
+    self.pasteMarkdownItem = ShortcutMenuItem(@"paste-markdown", @"Paste as Markdown", @selector(pasteMarkdown:), self);
     [edit addItem:self.pasteMarkdownItem];
-    [edit addItem:MenuItem(@"Select All", @selector(selectAll:), @"a", cmd, nil)];
+    [edit addItem:ShortcutMenuItem(@"select-all", @"Select All", @selector(selectAll:), nil)];
     [edit addItem:NSMenuItem.separatorItem];
     NSMenu *find = Submenu(edit, @"Find");
-    NSMenuItem *showFind = MenuItem(@"Find in Current Note…", @selector(showFind:), @"f", cmd, self);
+    NSMenuItem *showFind = ShortcutMenuItem(@"find", @"Find in Current Note…", @selector(showFind:), self);
     showFind.tag = NSTextFinderActionShowFindInterface;
     [find addItem:showFind];
-    self.currentNoteFindMenuItem = MenuItem(@"Find in Current Note…", @selector(performCurrentNoteFind:), @"f", cmd | shift, self);
+    self.currentNoteFindMenuItem = ShortcutMenuItem(@"find-current-note", @"Find in Current Note…", @selector(performCurrentNoteFind:), self);
     self.currentNoteFindMenuItem.tag = NSTextFinderActionShowFindInterface;
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     [find addItem:self.currentNoteFindMenuItem];
-    NSMenuItem *nextFind = MenuItem(@"Find Next", @selector(performCurrentNoteFind:), @"g", cmd, self);
+    NSMenuItem *nextFind = ShortcutMenuItem(@"find-next", @"Find Next", @selector(performCurrentNoteFind:), self);
     nextFind.tag = NSTextFinderActionNextMatch;
     [find addItem:nextFind];
-    NSMenuItem *previousFind = MenuItem(@"Find Previous", @selector(performCurrentNoteFind:), @"g", cmd | shift, self);
+    NSMenuItem *previousFind = ShortcutMenuItem(@"find-previous", @"Find Previous", @selector(performCurrentNoteFind:), self);
     previousFind.tag = NSTextFinderActionPreviousMatch;
     [find addItem:previousFind];
 
     NSMenu *format = Submenu(bar, @"Format");
     self.formatMenuItem = bar.itemArray.lastObject;
-    NSMenuItem *bold = MenuItem(@"Bold", @selector(formatInline:), @"b", cmd, self);
+    NSMenuItem *bold = ShortcutMenuItem(@"bold", @"Bold", @selector(formatInline:), self);
     bold.tag = NPInlineBold;
     [format addItem:bold];
-    NSMenuItem *italic = MenuItem(@"Italic", @selector(formatInline:), @"i", cmd, self);
+    NSMenuItem *italic = ShortcutMenuItem(@"italic", @"Italic", @selector(formatInline:), self);
     italic.tag = NPInlineItalic;
     [format addItem:italic];
     self.formatDivider = NSMenuItem.separatorItem;
@@ -458,40 +500,42 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     self.taskDivider = NSMenuItem.separatorItem;
     [format addItem:self.taskDivider];
-    [format addItem:MenuItem(@"Toggle Checkbox", @selector(toggleTask:), @"", 0, self)];
+    [format addItem:ShortcutMenuItem(@"toggle-checkbox", @"Toggle Checkbox", @selector(toggleTask:), self)];
 
     NSMenu *view = Submenu(bar, @"View");
-    self.keepTabsVisibleItem = MenuItem(@"Keep Tabs Visible", @selector(toggleTabReveal:), @"t", cmd | option, self);
+    self.keepTabsVisibleItem = ShortcutMenuItem(@"keep-tabs-visible", @"Keep Tabs Visible", @selector(toggleTabReveal:), self);
     self.keepTabsVisibleItem.hidden = !self.autoHidesTabs;
     [view addItem:self.keepTabsVisibleItem];
-    self.kanbanMenuItem = MenuItem(@"Kanban Board", @selector(showKanban:), @"", 0, self);
+    self.kanbanMenuItem = ShortcutMenuItem(@"kanban", @"Kanban Board", @selector(showKanban:), self);
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     [view addItem:self.kanbanMenuItem];
     NSMenu *textSize = Submenu(view, @"Text Size");
-    NSMenuItem *increase = MenuItem(@"Increase Text Size", @selector(changeTextSize:), @"=", cmd, self);
+    NSMenuItem *increase = ShortcutMenuItem(@"increase-text-size", @"Increase Text Size", @selector(changeTextSize:), self);
     increase.tag = 1;
     [textSize addItem:increase];
-    NSMenuItem *increaseAlternate = MenuItem(@"Increase Text Size", @selector(changeTextSize:), @"+", cmd, self);
+    NPShortcutMenuItem *increaseAlternate = ShortcutMenuItem(@"increase-text-size", @"Increase Text Size", @selector(changeTextSize:), self);
+    increaseAlternate.alternateShortcut = YES;
     increaseAlternate.tag = 1;
     increaseAlternate.hidden = YES;
     increaseAlternate.allowsKeyEquivalentWhenHidden = YES;
     [textSize addItem:increaseAlternate];
-    NSMenuItem *decrease = MenuItem(@"Decrease Text Size", @selector(changeTextSize:), @"-", cmd, self);
+    NSMenuItem *decrease = ShortcutMenuItem(@"decrease-text-size", @"Decrease Text Size", @selector(changeTextSize:), self);
     decrease.tag = -1;
     [textSize addItem:decrease];
-    [textSize addItem:MenuItem(@"Actual Size", @selector(changeTextSize:), @"0", cmd, self)];
+    [textSize addItem:ShortcutMenuItem(@"actual-text-size", @"Actual Size", @selector(changeTextSize:), self)];
 
     NSMenu *window = Submenu(bar, @"Window");
-    [window addItem:MenuItem(@"Minimize", @selector(performMiniaturize:), @"m", cmd, nil)];
+    [window addItem:ShortcutMenuItem(@"minimize", @"Minimize", @selector(performMiniaturize:), nil)];
     [window addItem:MenuItem(@"Zoom", @selector(performZoom:), @"", 0, nil)];
     [window addItem:NSMenuItem.separatorItem];
-    [window addItem:MenuItem(@"Select Next Tab", @selector(nextTab:), @"\t", NSEventModifierFlagControl, self)];
-    [window addItem:MenuItem(@"Select Previous Tab", @selector(previousTab:), @"\t", NSEventModifierFlagControl | shift, self)];
-    self.pinTabMenuItem = MenuItem(@"Pin Tab", @selector(toggleNotePin:), @"", 0, self);
+    [window addItem:ShortcutMenuItem(@"next-tab", @"Select Next Tab", @selector(nextTab:), self)];
+    [window addItem:ShortcutMenuItem(@"previous-tab", @"Select Previous Tab", @selector(previousTab:), self)];
+    self.pinTabMenuItem = ShortcutMenuItem(@"pin-tab", @"Pin Tab", @selector(toggleNotePin:), self);
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [window addItem:self.pinTabMenuItem];
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = window;
+    [self shortcutsDidChange:nil];
     [self updateFormattingMenus];
 }
 
@@ -757,10 +801,13 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.chromeBacking.accessibilityElement = NO;
     [root addSubview:self.chromeBacking];
 
-    NSButton *add = IconButton(@"plus", @"New Tab (⌘T)", self, @selector(newTab:));
+    NSButton *add = IconButton(@"plus", @"New Tab", self, @selector(newTab:));
+    self.addTabButton = add;
+    ApplyShortcutToolTip(add, @"New Tab", @"new-tab");
     NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:add];
     strip.searchButton.target = self;
     strip.searchButton.action = @selector(focusNoteSearch:);
+    ApplyShortcutToolTip(strip.searchButton, @"Search across notes", @"find");
     __weak NPApp *app = self;
     strip.selectTab = ^(NSView *view) {
         [app tabClicked:((NPTab *)view).selectButton];
@@ -830,7 +877,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         if (!current) return;
         current.preferredSidebarWidth = NPSidebarWidth;
         [NSUserDefaults.standardUserDefaults setDouble:NPSidebarWidth forKey:NPSidebarWidthDefaultsKey];
+        if (current.sidebarInsetTimer) [current updateEditorTabInsetsAnimated:NO];
         [current layoutSidebarAtWidth:NPSidebarWidth];
+        [current updateEditorSidebarInset];
     };
     self.sidebarGrip = grip;
     [root addSubview:grip];
@@ -845,7 +894,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.editorTop = [self.editorHost.topAnchor constraintEqualToAnchor:root.topAnchor];
     self.editorBelowTabs = [self.editorHost.topAnchor constraintEqualToAnchor:strip.bottomAnchor];
     self.editorLeading = [self.editorHost.leadingAnchor constraintEqualToAnchor:root.leadingAnchor];
-    self.editorBesideSidebar = [self.editorHost.leadingAnchor constraintEqualToAnchor:strip.trailingAnchor];
     self.editorBottom = [self.editorHost.bottomAnchor constraintEqualToAnchor:root.bottomAnchor];
     self.editorTrailing = [self.editorHost.trailingAnchor constraintEqualToAnchor:root.trailingAnchor];
     self.topTabLayout = @[
@@ -878,6 +926,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
     [NSLayoutConstraint activateConstraints:@[
         [strip.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
+        self.editorLeading,
         self.editorTrailing,
         self.editorBottom,
         [self.saveWarning.leadingAnchor constraintEqualToAnchor:self.editorHost.leadingAnchor constant:18],
@@ -903,7 +952,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)editorFrameChanged:(NSNotification *)notification {
     self.chromeBacking.needsDisplay = YES;
-    if (self.tabStrip.animatesPeek) [self setTabNavigationVisible:self.tabNavigationTargetVisible];
+    if (self.tabStrip.animatesPeek && !self.sidebarInsetTimer) {
+        [self setTabNavigationVisible:self.tabNavigationTargetVisible];
+    }
 }
 
 - (void)trafficLightFrameChanged:(NSNotification *)notification {
@@ -961,10 +1012,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)updateTabLayout {
-    if (self.tabStrip.animatesPeek) [self setTabNavigationVisible:self.tabNavigationTargetVisible];
     BOOL sidebar = self.showsTabsInSidebar;
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    if (self.tabStrip.showsTabsInSidebar != sidebar) {
+    BOOL changedPlacement = self.tabStrip.showsTabsInSidebar != sidebar;
+    BOOL changedAutoHide = self.autoHidesTabs != (self.tabRevealTrackingArea != nil);
+    BOOL animateSidebar = sidebar && (changedPlacement || changedAutoHide) && [self canAnimateTabNavigation];
+    if (self.tabStrip.animatesPeek && !animateSidebar) {
+        [self setTabNavigationVisible:self.tabNavigationTargetVisible];
+    }
+    if (changedPlacement) {
         if (!sidebar) [self.sidebarGrip cancelResize];
         [self cancelTabRevealTimer];
         self.keepsTabsVisible = NO;
@@ -972,7 +1028,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [NSLayoutConstraint deactivateConstraints:sidebar ? self.topTabLayout : self.sidebarTabLayout];
         self.tabStrip.showsTabsInSidebar = sidebar;
         [NSLayoutConstraint activateConstraints:sidebar ? self.sidebarTabLayout : self.topTabLayout];
-        if (self.autoHidesTabs) [self setTabNavigationVisible:NO];
+        if (self.autoHidesTabs || animateSidebar) [self setTabNavigationVisible:NO];
     }
     self.tabStrip.showsNoteSearch = self.searchAcrossNotes;
     self.tabStrip.leadingReservedWidth = fullscreen ? 12 : 100;
@@ -981,12 +1037,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     else [self placeUpdateButtonInWindowChrome];
 
     BOOL newlyFolding = self.autoHidesTabs && !self.tabRevealTrackingArea;
-    if (!self.autoHidesTabs || self.keepsTabsVisible) {
+    [self updateEditorTabInsetsAnimated:animateSidebar];
+    if (animateSidebar) {
+        [self animateTabPeek:!self.autoHidesTabs || self.keepsTabsVisible];
+    } else if (!self.autoHidesTabs || self.keepsTabsVisible) {
         [self setTabNavigationVisible:YES];
     } else if (newlyFolding) {
         [self setTabNavigationVisible:NO];
     }
-    [self updateEditorTabInsets];
     [self configureTabRevealTracking];
     if (self.autoHidesTabs && !self.keepsTabsVisible) {
         [self.window.contentView layoutSubtreeIfNeeded];
@@ -995,36 +1053,81 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self scheduleTrafficLightLayout];
 }
 
-- (void)updateEditorTabInsets {
+- (BOOL)editorUsesSidebarInset {
+    return self.showsTabsInSidebar && (!self.autoHidesTabs || self.keepsTabsVisible);
+}
+
+- (void)updateEditorSidebarInset {
+    self.editorLeading.constant = [self editorUsesSidebarInset] ? self.sidebarWidth.constant : 0;
+}
+
+- (void)applyEditorInsetsWithLeading:(CGFloat)leading edge:(CGFloat)edge radius:(CGFloat)radius {
+    self.editorLeading.constant = leading;
+    self.editorTop.constant = edge;
+    self.editorTrailing.constant = -edge;
+    self.editorBottom.constant = -edge;
+    self.editorHost.layer.cornerRadius = radius;
+    [self updateCardOutline];
+}
+
+- (void)updateEditorTabInsetsAnimated:(BOOL)animated {
+    [self.sidebarInsetTimer invalidate];
+    self.sidebarInsetTimer = nil;
     BOOL sidebar = self.showsTabsInSidebar;
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
     BOOL folded = self.autoHidesTabs && !self.keepsTabsVisible;
-    BOOL insetSidebar = sidebar && !folded;
+    BOOL insetSidebar = [self editorUsesSidebarInset];
     BOOL card = insetSidebar && !fullscreen;
 
-    // Peeking floats above an unchanged editor. Pinning restores the regular layout.
-    self.tabOverlayBacking.hidden = !folded;
+    // The moving sidebar needs an opaque surface until the editor reaches its inset.
+    self.tabOverlayBacking.hidden = !folded && !animated;
     NSLayoutConstraint *top = (sidebar || folded) ? self.editorTop : self.editorBelowTabs;
     if (!top.active) {
         [NSLayoutConstraint deactivateConstraints:@[self.editorTop, self.editorBelowTabs]];
         top.active = YES;
     }
-    NSLayoutConstraint *leading = insetSidebar ? self.editorBesideSidebar : self.editorLeading;
-    if (!leading.active) {
-        [NSLayoutConstraint deactivateConstraints:@[self.editorLeading, self.editorBesideSidebar]];
-        leading.active = YES;
-    }
-    self.editorTop.constant = card ? NPCardGap : 0;
-    self.editorTrailing.constant = card ? -NPCardGap : 0;
-    self.editorBottom.constant = card ? -NPCardGap : 0;
-    self.editorHost.layer.cornerRadius = card ? NPCardRadius : 0;
-
     self.sidebarGrip.cardStyle = card;
     self.sidebarGripCenter.constant = card ? -6 : 2;
     self.sidebarWidthLimit.constant = -NPSidebarMinEditorWidth - (card ? NPCardGap : 0);
     if (sidebar) [self layoutSidebarAtWidth:self.preferredSidebarWidth];
-    [self updateCardOutline];
     [self applyEditorBackdrop];
+
+    CGFloat leading = insetSidebar ? self.sidebarWidth.constant : 0;
+    CGFloat edge = card ? NPCardGap : 0;
+    CGFloat radius = card ? NPCardRadius : 0;
+    CGFloat fromLeading = self.editorLeading.constant;
+    CGFloat fromEdge = self.editorTop.constant;
+    CGFloat fromRadius = self.editorHost.layer.cornerRadius;
+    if (!animated || (fromLeading == leading && fromEdge == edge && fromRadius == radius)) {
+        [self applyEditorInsetsWithLeading:leading edge:edge radius:radius];
+        self.tabOverlayBacking.hidden = !folded;
+        return;
+    }
+
+    // Move the editor's real bounds so text and Settings reflow with the sidebar.
+    // Starting from the current constraints also lets the shortcut reverse mid-slide.
+    NSTimeInterval start = CACurrentMediaTime();
+    NSTimeInterval duration = insetSidebar ? NPSidebarRevealDuration : NPSidebarHideDuration;
+    __weak NPApp *app = self;
+    self.sidebarInsetTimer = [NSTimer timerWithTimeInterval:1.0 / 60 repeats:YES block:^(NSTimer *timer) {
+        NPApp *current = app;
+        if (!current) {
+            [timer invalidate];
+            return;
+        }
+        CGFloat progress = MIN(1, (CACurrentMediaTime() - start) / duration);
+        CGFloat eased = progress * progress * (3 - 2 * progress);
+        [current applyEditorInsetsWithLeading:fromLeading + (leading - fromLeading) * eased
+                                         edge:fromEdge + (edge - fromEdge) * eased
+                                       radius:fromRadius + (radius - fromRadius) * eased];
+        [current.window.contentView layoutSubtreeIfNeeded];
+        if (progress >= 1) {
+            [timer invalidate];
+            current.sidebarInsetTimer = nil;
+            current.tabOverlayBacking.hidden = !folded;
+        }
+    }];
+    [NSRunLoop.mainRunLoop addTimer:self.sidebarInsetTimer forMode:NSRunLoopCommonModes];
 }
 
 - (void)updateFoldedWindowControls {
@@ -1057,9 +1160,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self updateFoldedWindowControls];
 }
 
+- (BOOL)canAnimateTabNavigation {
+    return self.window.isVisible && !self.window.inLiveResize &&
+           !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
+
 - (void)animateTabPeek:(BOOL)visible {
-    if (!self.window.isVisible || self.window.inLiveResize ||
-        NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    if (![self canAnimateTabNavigation] ||
+        (!self.tabStrip.animatesPeek && self.tabStrip.hidden == !visible)) {
         [self setTabNavigationVisible:visible];
         return;
     }
@@ -1095,9 +1203,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         CABasicAnimation *slide = [CABasicAnimation animationWithKeyPath:keyPath];
         slide.fromValue = @(start);
         slide.toValue = @(visible ? 0 : offset);
-        slide.duration = visible ? 0.19 : 0.16;
-        slide.timingFunction = [CAMediaTimingFunction functionWithName:
-            visible ? kCAMediaTimingFunctionEaseOut : kCAMediaTimingFunctionEaseInEaseOut];
+        if (sidebar) {
+            slide.duration = visible ? NPSidebarRevealDuration : NPSidebarHideDuration;
+            // Match the smoothstep used to move the editor alongside the sidebar.
+            slide.timingFunction = [CAMediaTimingFunction functionWithControlPoints:1.0 / 3 :0 :2.0 / 3 :1];
+        } else {
+            slide.duration = visible ? 0.19 : 0.16;
+            slide.timingFunction = [CAMediaTimingFunction functionWithName:
+                visible ? kCAMediaTimingFunctionEaseOut : kCAMediaTimingFunctionEaseInEaseOut];
+        }
         // Hold the moving layer at the edge until the completion hides its AppKit view.
         slide.fillMode = kCAFillModeForwards;
         slide.removedOnCompletion = NO;
@@ -1225,8 +1339,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSView *editor = self.visibleNote ? self.editors[self.visibleNote.identifier].documentView : nil;
         [self.window makeFirstResponder:editor];
     }
-    [self setTabNavigationVisible:self.keepsTabsVisible];
-    [self updateEditorTabInsets];
+    BOOL animateSidebar = self.showsTabsInSidebar && [self canAnimateTabNavigation];
+    [self updateEditorTabInsetsAnimated:animateSidebar];
+    if (animateSidebar) [self animateTabPeek:self.keepsTabsVisible];
+    else [self setTabNavigationVisible:self.keepsTabsVisible];
     [self.window.contentView layoutSubtreeIfNeeded];
 }
 
@@ -1254,7 +1370,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)resizeSidebarToWidth:(CGFloat)requested commit:(BOOL)commit {
     if (!self.showsTabsInSidebar || !isfinite(requested)) return;
+    if (self.sidebarInsetTimer) [self updateEditorTabInsetsAnimated:NO];
     CGFloat width = [self layoutSidebarAtWidth:requested];
+    [self updateEditorSidebarInset];
     if (commit) {
         self.preferredSidebarWidth = MAX(NPSidebarMinWidth, width);
         [NSUserDefaults.standardUserDefaults setDouble:self.preferredSidebarWidth forKey:NPSidebarWidthDefaultsKey];
@@ -1263,7 +1381,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)windowDidResize:(NSNotification *)notification {
-    if (self.showsTabsInSidebar) [self layoutSidebarAtWidth:self.preferredSidebarWidth];
+    if (self.sidebarInsetTimer) [self updateEditorTabInsetsAnimated:NO];
+    if (self.showsTabsInSidebar) {
+        [self layoutSidebarAtWidth:self.preferredSidebarWidth];
+        [self updateEditorSidebarInset];
+    }
     [self positionTrafficLights];
 }
 

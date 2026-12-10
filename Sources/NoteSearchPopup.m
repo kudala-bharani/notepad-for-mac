@@ -1,5 +1,6 @@
 #import "NoteSearchPopup.h"
 #import "Appearance.h"
+#import "NotepadShortcuts.h"
 
 @interface NPNoteSearchFieldCell : NSSearchFieldCell
 @end
@@ -38,7 +39,6 @@
     self = [super initWithFrame:frame];
     if (self) {
         _shortcutHint = [[NPNoteSearchShortcutHint alloc] initWithFrame:NSZeroRect];
-        _shortcutHint.stringValue = @"⌘F";
         _shortcutHint.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
         _shortcutHint.textColor = NPAppearanceGray(0.45, 0.68);
         _shortcutHint.bordered = NO;
@@ -53,8 +53,17 @@
             [_shortcutHint.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
             [_shortcutHint.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         ]];
+        [self shortcutsDidChange:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(shortcutsDidChange:)
+                                                    name:NPShortcutsDidChangeNotification
+                                                  object:NSUserDefaults.standardUserDefaults];
     }
     return self;
+}
+
+- (void)shortcutsDidChange:(NSNotification *)notification {
+    _shortcutHint.stringValue = NPShortcutDisplayString(NPShortcutWithIdentifier(@"find"),
+                                                         NSUserDefaults.standardUserDefaults);
 }
 
 - (void)setStringValue:(NSString *)value {

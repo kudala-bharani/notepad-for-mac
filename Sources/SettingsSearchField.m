@@ -1,4 +1,5 @@
 #import "SettingsSearchField.h"
+#import "NotepadShortcuts.h"
 #import <QuartzCore/QuartzCore.h>
 
 static const CGFloat SearchHeight = 28;
@@ -80,13 +81,10 @@ static NSImage *SearchSymbol(NSString *name, NSFontWeight weight, NSColor *color
         NSForegroundColorAttributeName: hintColor,
     }];
 
-    NSFont *font = [NSFont systemFontOfSize:10.5];
-    NSFontDescriptor *rounded = [font.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
-    if (rounded) font = [NSFont fontWithDescriptor:rounded size:10.5] ?: font;
-    _shortcutHint = [[NSAttributedString alloc] initWithString:@"⌘F" attributes:@{
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: hintColor,
-    }];
+    [self shortcutsDidChange:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(shortcutsDidChange:)
+                                                name:NPShortcutsDidChangeNotification
+                                              object:NSUserDefaults.standardUserDefaults];
     _magnifier = SearchSymbol(@"magnifyingglass", NSFontWeightMedium, muted);
 
     NSSearchFieldCell *cell = (NSSearchFieldCell *)self.cell;
@@ -101,6 +99,18 @@ static NSImage *SearchSymbol(NSString *name, NSFontWeight weight, NSColor *color
     self.layer.borderWidth = 1;
     [self updateChromeColors];
     return self;
+}
+
+- (void)shortcutsDidChange:(NSNotification *)notification {
+    NSFont *font = [NSFont systemFontOfSize:10.5];
+    NSFontDescriptor *rounded = [font.fontDescriptor fontDescriptorWithDesign:NSFontDescriptorSystemDesignRounded];
+    if (rounded) font = [NSFont fontWithDescriptor:rounded size:10.5] ?: font;
+    NSString *binding = NPShortcutDisplayString(NPShortcutWithIdentifier(@"find"), NSUserDefaults.standardUserDefaults);
+    _shortcutHint = [[NSAttributedString alloc] initWithString:binding attributes:@{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: SearchGray(0.41, 0.63),
+    }];
+    self.needsDisplay = YES;
 }
 
 - (NSSize)intrinsicContentSize { return NSMakeSize(NSViewNoIntrinsicMetric, SearchHeight); }

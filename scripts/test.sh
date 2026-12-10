@@ -23,6 +23,7 @@ swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swi
     "${repository_directory}/Sources/LiveFormatting.m" \
     "${repository_directory}/Sources/LiveMarkdown.m" \
     "${repository_directory}/Sources/NotepadSettings.m" \
+    "${repository_directory}/Sources/NotepadShortcuts.m" \
     "${repository_directory}/Sources/SettingsSearchField.m" \
     "${repository_directory}/Sources/TabStrip.m" \
     "${repository_directory}/Sources/TaskListEditing.m" \
