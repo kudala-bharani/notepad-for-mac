@@ -11,6 +11,7 @@
 #import "NoteSearchResults.h"
 #import "NotepadChrome-Swift.h"
 #import "NotepadSettings.h"
+#import "NotepadShortcuts.h"
 #import "ReleaseNotes.h"
 #import "SessionStore.h"
 #import "TabStrip.h"
@@ -2772,6 +2773,70 @@ static void TestNarrowAppearanceSettings(void) {
     puts("PASS narrow Appearance layout");
 }
 
+static void TestKeyboardShortcuts(void) {
+    NSString *suite = [@"org.example.notepad.shortcut-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    NPShortcut *newTab = NPShortcutWithIdentifier(@"new-tab");
+    NPShortcut *find = NPShortcutWithIdentifier(@"find");
+    Expect(newTab && newTab.customizable && find && find.customizable &&
+           [NPShortcutDisplayString(newTab, defaults) containsString:@"⌘T"],
+           @"Notepad lists New Tab and Find with their built-in shortcuts.");
+
+    NSString *problem = nil;
+    Expect(!NPSetShortcut(newTab, @"j", 0, defaults, &problem) && problem.length > 0,
+           @"Plain letter keys cannot be assigned as global shortcuts.");
+    Expect(!NPSetShortcut(newTab, @"f", NSEventModifierFlagCommand, defaults, &problem) &&
+           !NPShortcutIsCustomized(newTab, defaults), @"A conflict leaves an existing shortcut unchanged.");
+
+    NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    Expect(NPSetShortcut(newTab, @"j", modifiers, defaults, &problem) &&
+           NPShortcutIsCustomized(newTab, defaults), @"An unused shortcut can be assigned.");
+    NSUserDefaults *reopened = [[NSUserDefaults alloc] initWithSuiteName:suite];
+    Expect(NPShortcutIsCustomized(newTab, reopened) &&
+           [NPShortcutDisplayString(newTab, reopened) containsString:@"J"],
+           @"A fresh defaults instance reads the customized shortcut.");
+    Expect(!NPSetShortcut(find, @"j", modifiers, reopened, &problem),
+           @"A customized binding also blocks conflicting assignments.");
+
+    Expect(NPResetShortcut(newTab, reopened, &problem) &&
+           [NPShortcutDisplayString(newTab, reopened) containsString:@"⌘T"],
+           @"Reset restores the built-in shortcut.");
+    Expect(NPSetShortcut(newTab, @"j", modifiers, reopened, &problem) &&
+           NPSetShortcut(find, @"k", modifiers, reopened, &problem),
+           @"More than one shortcut can be customized.");
+    NPResetAllShortcuts(reopened);
+    Expect(!NPShortcutIsCustomized(newTab, reopened) && !NPShortcutIsCustomized(find, reopened),
+           @"Reset All restores every default shortcut.");
+
+    NPSettingsViewController *settings = [[NPSettingsViewController alloc] initWithDefaults:defaults
+        settingsChanged:^{} wordWrapChanged:^(BOOL wrap) {}];
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 900, 520)
+                                                   styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.contentViewController = settings;
+    [settings refreshWithWordWrap:YES];
+    NSInteger category = [settings.categoryPicker indexOfItemWithTitle:@"Shortcuts"];
+    Expect(category >= 0, @"Settings includes a Shortcuts category.");
+    [settings.categoryList selectRowIndexes:[NSIndexSet indexSetWithIndex:category] byExtendingSelection:NO];
+    [window.contentView layoutSubtreeIfNeeded];
+    NSControl *recorder = SettingsControlInView(settings.view, @"NotepadShortcutRecorder-new-tab");
+    Expect([recorder isKindOfClass:NSButton.class] && !recorder.hiddenOrHasHiddenAncestor &&
+           [((NSButton *)recorder).title containsString:@"⌘T"],
+           @"The Shortcuts page presents a native New Tab recorder with its default key.");
+    Expect(NPSetShortcut(newTab, @"j", modifiers, defaults, &problem) &&
+           [((NSButton *)recorder).title containsString:@"J"],
+           @"The displayed binding refreshes when it changes.");
+    NSControl *reset = SettingsControlInView(settings.view, @"NotepadResetShortcut-new-tab");
+    Expect(reset != nil && !reset.hiddenOrHasHiddenAncestor, @"The customized binding offers a row reset.");
+    [reset sendAction:reset.action to:reset.target];
+    Expect(!NPShortcutIsCustomized(newTab, defaults) && [((NSButton *)recorder).title containsString:@"⌘T"],
+           @"Resetting the row restores the saved binding and displayed shortcut.");
+    [window close];
+    [defaults removePersistentDomainForName:suite];
+    puts("PASS keyboard shortcut defaults, conflicts, persistence, reset, and settings");
+}
+
 static void TestSettingsWhatsNew(void) {
     NSString *suite = [@"org.example.notepad.whats-new-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -2791,7 +2856,7 @@ static void TestSettingsWhatsNew(void) {
     NSTableView *categoryList = settings.categoryList;
     NSInteger editing = [picker indexOfItemWithTitle:@"Editing"];
     NSInteger whatsNew = [picker indexOfItemWithTitle:@"What’s New"];
-    Expect([picker.itemTitles isEqualToArray:@[@"What’s New", @"Editing", @"Tabs & Drafts", @"Appearance", @"Updates"]] &&
+    Expect([picker.itemTitles isEqualToArray:@[@"What’s New", @"Editing", @"Tabs & Drafts", @"Appearance", @"Shortcuts", @"Updates"]] &&
            categoryList.selectedRow == whatsNew && picker.indexOfSelectedItem == whatsNew,
            @"What’s New comes first and initially opens in Settings, followed by Editing and the other categories.");
     NSView *page = ViewWithIdentifier(settings.view, @"NotepadWhatsNew");
@@ -3931,6 +3996,7 @@ int main(void) {
         TestTabAutoHide();
         TestTabSidebarSettings();
         TestSettingsSearch();
+        TestKeyboardShortcuts();
         TestReleaseNotes();
         TestSettingsWhatsNew();
         TestNarrowAppearanceSettings();

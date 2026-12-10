@@ -1,5 +1,6 @@
 #import "NotepadSettings.h"
 #import "EditorTypography.h"
+#import "NotepadShortcuts.h"
 #import "ReleaseNotes.h"
 #import "SettingsSearchField.h"
 #include <math.h>
@@ -226,8 +227,10 @@ static NSView *SettingsSymbolTile(NSString *name) {
 @interface NPSettingsRow : NSStackView
 @property (nonatomic, copy) NSString *settingTitle;
 @property (nonatomic, copy) NSString *settingDetail;
+@property (nonatomic, weak) NSTextField *detailLabel;
 @property (nonatomic, weak) NSView *home;
 @property (nonatomic) BOOL highlighted;
+@property (nonatomic) BOOL alignsControlTrailing;
 @property (nonatomic, strong) NSLayoutConstraint *compactLabelWidth;
 - (void)setUsesStackedLayout:(BOOL)stacked;
 @end
@@ -236,7 +239,8 @@ static NSView *SettingsSymbolTile(NSString *name) {
 - (void)setUsesStackedLayout:(BOOL)stacked {
     self.compactLabelWidth.active = NO;
     self.orientation = stacked ? NSUserInterfaceLayoutOrientationVertical : NSUserInterfaceLayoutOrientationHorizontal;
-    self.alignment = stacked ? NSLayoutAttributeLeading : NSLayoutAttributeCenterY;
+    NSLayoutAttribute stackedAlignment = self.alignsControlTrailing ? NSLayoutAttributeTrailing : NSLayoutAttributeLeading;
+    self.alignment = stacked ? stackedAlignment : NSLayoutAttributeCenterY;
     self.compactLabelWidth.active = stacked;
 }
 
@@ -263,6 +267,7 @@ static NPSettingsRow *SettingsRow(NSString *symbol, NSString *title, NSString *d
     description.font = [NSFont systemFontOfSize:11.5];
     description.textColor = SettingsMutedColor();
     description.accessibilityElement = NO;
+    description.hidden = !detail.length;
 
     NSStackView *labels = [NSStackView stackViewWithViews:@[label, description]];
     labels.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -281,7 +286,7 @@ static NPSettingsRow *SettingsRow(NSString *symbol, NSString *title, NSString *d
     control.accessibilityHelp = detail;
     if ([control isKindOfClass:NSControl.class]) ((NSControl *)control).controlSize = NSControlSizeSmall;
 
-    NSStackView *textGroup = [NSStackView stackViewWithViews:@[SettingsSymbolTile(symbol), labels]];
+    NSStackView *textGroup = [NSStackView stackViewWithViews:symbol.length ? @[SettingsSymbolTile(symbol), labels] : @[labels]];
     textGroup.alignment = NSLayoutAttributeCenterY;
     textGroup.spacing = 12;
 
@@ -289,6 +294,7 @@ static NPSettingsRow *SettingsRow(NSString *symbol, NSString *title, NSString *d
     row.compactLabelWidth = [textGroup.widthAnchor constraintEqualToAnchor:row.widthAnchor constant:-28];
     row.settingTitle = title;
     row.settingDetail = detail;
+    row.detailLabel = description;
     row.alignment = NSLayoutAttributeCenterY;
     row.distribution = NSStackViewDistributionFill;
     row.edgeInsets = NSEdgeInsetsMake(10, 14, 10, 14);
@@ -296,6 +302,36 @@ static NPSettingsRow *SettingsRow(NSString *symbol, NSString *title, NSString *d
     [row.heightAnchor constraintGreaterThanOrEqualToConstant:52].active = YES;
     return row;
 }
+
+@interface NPShortcutRecorder : NSButton
+@property (nonatomic, copy) void (^focusEnded)(NPShortcutRecorder *recorder);
+@end
+
+@implementation NPShortcutRecorder
+- (BOOL)acceptsFirstResponder { return self.enabled; }
+
+- (BOOL)resignFirstResponder {
+    BOOL resigned = [super resignFirstResponder];
+    if (resigned && self.focusEnded) self.focusEnded(self);
+    return resigned;
+}
+
+- (void)viewWillMoveToWindow:(NSWindow *)newWindow {
+    if (self.window && self.window != newWindow && self.focusEnded) self.focusEnded(self);
+    [super viewWillMoveToWindow:newWindow];
+}
+@end
+
+@interface NPSettingsShortcutControls : NSStackView
+@property (nonatomic, strong) NPShortcut *shortcut;
+@property (nonatomic, strong) NPShortcutRecorder *recorder;
+@property (nonatomic, strong) NSButton *restoreButton;
+@property (nonatomic, strong) NSTextField *readOnlyBinding;
+@property (nonatomic, weak) NPSettingsRow *row;
+@end
+
+@implementation NPSettingsShortcutControls
+@end
 
 static NSView *SettingsRowSlot(NPSettingsRow *row) {
     NSView *slot = [[NSView alloc] initWithFrame:NSZeroRect];
@@ -584,6 +620,10 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 @property (nonatomic, copy) NSArray<NSString *> *fontFamilies;
 @property (nonatomic, strong) NSTextField *textSizeLabel;
 @property (nonatomic, strong) NSStepper *textSizeStepper;
+@property (nonatomic, copy) NSArray<NPSettingsShortcutControls *> *shortcutControls;
+@property (nonatomic, strong) NSButton *resetShortcutsButton;
+@property (nonatomic, weak) NPSettingsShortcutControls *recordingShortcut;
+@property (nonatomic, strong) id shortcutEventMonitor;
 @property (nonatomic, strong) NSArray<NPSettingsSection *> *sections;
 @property (nonatomic, strong) NSView *sidebar;
 @property (nonatomic, strong) NSTextField *sidebarTitle;
@@ -616,6 +656,10 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
         _defaults = defaults;
         _settingsChanged = [settingsChanged copy];
         _wordWrapChanged = [wordWrapChanged copy];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(shortcutsDidChange:)
+            name:NPShortcutsDidChangeNotification object:defaults];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(shortcutWindowResignedKey:)
+            name:NSWindowDidResignKeyNotification object:nil];
     }
     return self;
 }
@@ -977,6 +1021,7 @@ static BOOL SettingsRowMatches(NPSettingsRow *row, NPSettingsGroup *group, NPSet
 }
 
 - (void)updateSearchResults {
+    [self finishRecordingShortcut];
     [self.searchTimer invalidate];
     self.searchTimer = nil;
     [self removeSearchResults];
@@ -1160,6 +1205,220 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/kudala-bharani/notepad-for-mac/releases"]];
 }
 
+- (NPSettingsShortcutControls *)controlsForShortcut:(NPShortcut *)shortcut {
+    NPSettingsShortcutControls *controls = [NPSettingsShortcutControls stackViewWithViews:@[]];
+    controls.shortcut = shortcut;
+    controls.alignment = NSLayoutAttributeCenterY;
+    controls.spacing = 6;
+    controls.detachesHiddenViews = YES;
+    if (shortcut.customizable) {
+        NPShortcutRecorder *recorder = [[NPShortcutRecorder alloc] initWithFrame:NSZeroRect];
+        recorder.identifier = [@"NotepadShortcutRecorder-" stringByAppendingString:shortcut.identifier];
+        recorder.target = self;
+        recorder.action = @selector(recordShortcut:);
+        recorder.controlSize = NSControlSizeSmall;
+        recorder.bezelStyle = NSBezelStyleRounded;
+        recorder.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        [recorder.widthAnchor constraintGreaterThanOrEqualToConstant:76].active = YES;
+        __weak NPSettingsViewController *settings = self;
+        recorder.focusEnded = ^(NPShortcutRecorder *button) {
+            NPSettingsViewController *current = settings;
+            if (current.recordingShortcut.recorder == button) [current finishRecordingShortcut];
+        };
+        controls.recorder = recorder;
+
+        NSImage *resetImage = [NSImage imageWithSystemSymbolName:@"arrow.counterclockwise" accessibilityDescription:nil];
+        NSButton *restore = [NSButton buttonWithImage:resetImage target:self action:@selector(restoreShortcut:)];
+        restore.identifier = [@"NotepadResetShortcut-" stringByAppendingString:shortcut.identifier];
+        restore.bezelStyle = NSBezelStyleRounded;
+        restore.controlSize = NSControlSizeSmall;
+        restore.toolTip = @"Restore the default shortcut";
+        restore.accessibilityLabel = [NSString stringWithFormat:@"Restore default shortcut for %@", shortcut.title];
+        [restore.widthAnchor constraintGreaterThanOrEqualToConstant:26].active = YES;
+        controls.restoreButton = restore;
+        [controls addArrangedSubview:restore];
+        [controls addArrangedSubview:recorder];
+    } else {
+        NSTextField *binding = [NSTextField labelWithString:@""];
+        binding.identifier = [@"NotepadShortcutBinding-" stringByAppendingString:shortcut.identifier];
+        binding.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        binding.textColor = SettingsMutedColor();
+        binding.accessibilityHelp = @"This shortcut is fixed.";
+        controls.readOnlyBinding = binding;
+        [controls addArrangedSubview:binding];
+    }
+    return controls;
+}
+
+- (NPSettingsSection *)shortcutsSection {
+    NSArray<NPShortcut *> *shortcuts = NPShortcuts();
+    NSMutableArray<NSString *> *groupNames = [NSMutableArray array];
+    NSMutableDictionary<NSString *, NSMutableArray<NPSettingsRow *> *> *groupRows = [NSMutableDictionary dictionary];
+    NSMutableArray<NPSettingsShortcutControls *> *controls = [NSMutableArray arrayWithCapacity:shortcuts.count];
+    for (NPShortcut *shortcut in shortcuts) {
+        NSMutableArray<NPSettingsRow *> *rows = groupRows[shortcut.group];
+        if (!rows) {
+            rows = [NSMutableArray array];
+            groupRows[shortcut.group] = rows;
+            [groupNames addObject:shortcut.group];
+        }
+        NPSettingsShortcutControls *editor = [self controlsForShortcut:shortcut];
+        NPSettingsRow *row = SettingsRow(@"", shortcut.title, @"", editor);
+        row.alignsControlTrailing = YES;
+        [editor.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-row.edgeInsets.right].active = YES;
+        editor.row = row;
+        [rows addObject:row];
+        [controls addObject:editor];
+    }
+    self.shortcutControls = controls;
+
+    NSTextField *hint = ReleaseLabel(@"Choose a shortcut and press a new key combination. Press Escape to cancel.",
+                                     12, NSFontWeightRegular, SettingsMutedColor());
+    self.resetShortcutsButton = [NSButton buttonWithTitle:@"Reset All Shortcuts"
+        target:self action:@selector(resetAllShortcuts:)];
+    self.resetShortcutsButton.identifier = @"NotepadResetAllShortcuts";
+    self.resetShortcutsButton.bezelStyle = NSBezelStyleInline;
+    self.resetShortcutsButton.controlSize = NSControlSizeSmall;
+    NSStackView *intro = [NSStackView stackViewWithViews:@[hint, self.resetShortcutsButton]];
+    intro.orientation = NSUserInterfaceLayoutOrientationVertical;
+    intro.alignment = NSLayoutAttributeLeading;
+    intro.spacing = 6;
+    [hint.widthAnchor constraintEqualToAnchor:intro.widthAnchor].active = YES;
+
+    NSMutableArray<NPSettingsGroup *> *groups = [NSMutableArray arrayWithCapacity:groupNames.count];
+    NSMutableArray<NSView *> *content = [NSMutableArray arrayWithObject:intro];
+    for (NSString *name in groupNames) {
+        NPSettingsGroup *group = SettingsGroup(name, @"command", groupRows[name]);
+        [groups addObject:group];
+        [content addObject:group];
+    }
+    NPSettingsSection *section = [NPSettingsSection sectionWithTitle:@"Shortcuts" symbol:@"keyboard" content:content];
+    section.groups = groups;
+    section.view.identifier = @"NotepadShortcuts";
+    [self refreshShortcutControls];
+    return section;
+}
+
+- (void)refreshShortcutControls {
+    BOOL customized = NO;
+    for (NPSettingsShortcutControls *controls in self.shortcutControls) {
+        NPShortcut *shortcut = controls.shortcut;
+        NSString *binding = NPShortcutDisplayString(shortcut, self.defaults);
+        if (!binding.length) binding = @"Unassigned";
+        controls.row.settingDetail = binding;
+        NSString *label = [NSString stringWithFormat:@"%@ shortcut, %@", shortcut.title, binding];
+        if (controls.recorder) {
+            BOOL recording = self.recordingShortcut == controls;
+            controls.recorder.title = recording ? @"Press keys…" : binding;
+            controls.recorder.accessibilityLabel = recording ?
+                [NSString stringWithFormat:@"Recording shortcut for %@", shortcut.title] : label;
+            controls.recorder.accessibilityHelp = recording ? @"Press Escape to cancel." : @"Choose to record a new shortcut.";
+            BOOL hasOverride = NPShortcutIsCustomized(shortcut, self.defaults);
+            controls.restoreButton.hidden = !hasOverride;
+            customized |= hasOverride;
+        } else {
+            controls.readOnlyBinding.stringValue = binding;
+            controls.readOnlyBinding.accessibilityLabel = label;
+        }
+    }
+    self.resetShortcutsButton.enabled = customized;
+}
+
+- (void)setShortcutProblem:(NSString *)problem forControls:(NPSettingsShortcutControls *)controls {
+    NSTextField *detail = controls.row.detailLabel;
+    detail.stringValue = problem ?: @"";
+    detail.hidden = !problem.length;
+    if (problem.length) {
+        NSAccessibilityPostNotificationWithUserInfo(controls, NSAccessibilityAnnouncementRequestedNotification,
+            @{NSAccessibilityAnnouncementKey:problem, NSAccessibilityPriorityKey:@(NSAccessibilityPriorityHigh)});
+    }
+}
+
+- (void)shortcutsDidChange:(NSNotification *)notification {
+    for (NPSettingsShortcutControls *controls in self.shortcutControls) [self setShortcutProblem:nil forControls:controls];
+    [self refreshShortcutControls];
+}
+
+- (void)shortcutWindowResignedKey:(NSNotification *)notification {
+    if (notification.object == self.recordingShortcut.recorder.window) [self finishRecordingShortcut];
+}
+
+- (void)finishRecordingShortcut {
+    NPSettingsShortcutControls *controls = self.recordingShortcut;
+    self.recordingShortcut = nil;
+    if (self.shortcutEventMonitor) {
+        [NSEvent removeMonitor:self.shortcutEventMonitor];
+        self.shortcutEventMonitor = nil;
+    }
+    if (controls) {
+        [self setShortcutProblem:nil forControls:controls];
+        [self refreshShortcutControls];
+    }
+}
+
+- (NSEvent *)handleShortcutEvent:(NSEvent *)event {
+    NPSettingsShortcutControls *controls = self.recordingShortcut;
+    NPShortcutRecorder *recorder = controls.recorder;
+    NSWindow *window = recorder.window;
+    if (!window || (event.window && event.window != window) || recorder.hiddenOrHasHiddenAncestor ||
+        window.firstResponder != recorder) {
+        [self finishRecordingShortcut];
+        return event;
+    }
+    if (event.type != NSEventTypeKeyDown) {
+        NSPoint point = [recorder convertPoint:event.locationInWindow fromView:nil];
+        if (!NSPointInRect(point, recorder.bounds)) [self finishRecordingShortcut];
+        return event;
+    }
+    if (event.keyCode == 53) { // Escape
+        [self finishRecordingShortcut];
+        return nil;
+    }
+    NSEventModifierFlags modifiers = NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagCommand;
+    if (event.keyCode == 48 && !(event.modifierFlags & modifiers)) { // Tab or Shift-Tab
+        [self finishRecordingShortcut];
+        return event;
+    }
+    if (event.isARepeat) return nil;
+    NSString *problem = nil;
+    if (NPSetShortcutFromEvent(controls.shortcut, event, self.defaults, &problem)) [self finishRecordingShortcut];
+    else [self setShortcutProblem:problem forControls:controls];
+    return nil;
+}
+
+- (void)recordShortcut:(NPShortcutRecorder *)sender {
+    NPSettingsShortcutControls *controls = (NPSettingsShortcutControls *)sender.superview;
+    BOOL wasRecording = self.recordingShortcut == controls;
+    [self finishRecordingShortcut];
+    if (wasRecording || ![sender.window makeFirstResponder:sender]) return;
+    [self setShortcutProblem:nil forControls:controls];
+    self.recordingShortcut = controls;
+    [self refreshShortcutControls];
+    __weak NPSettingsViewController *settings = self;
+    self.shortcutEventMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:
+        NSEventMaskKeyDown | NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown
+        handler:^NSEvent *(NSEvent *event) {
+            NPSettingsViewController *current = settings;
+            return current ? [current handleShortcutEvent:event] : event;
+        }];
+}
+
+- (void)restoreShortcut:(NSButton *)sender {
+    [self finishRecordingShortcut];
+    NPSettingsShortcutControls *controls = (NPSettingsShortcutControls *)sender.superview;
+    NSString *problem = nil;
+    if (!NPResetShortcut(controls.shortcut, self.defaults, &problem)) {
+        [self setShortcutProblem:problem forControls:controls];
+    } else {
+        [controls.recorder.window makeFirstResponder:controls.recorder];
+    }
+}
+
+- (void)resetAllShortcuts:(NSButton *)sender {
+    [self finishRecordingShortcut];
+    NPResetAllShortcuts(self.defaults);
+}
+
 - (NSArray<NPSettingsSection *> *)buildSections {
     NPSettingsToggle *markdown = [self switchWithKey:NPMarkdownDefaultsKey];
     NPSettingsToggle *checkboxes = [self switchWithKey:NPCheckboxesDefaultsKey];
@@ -1210,10 +1469,10 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
             SettingsGroup(@"Window & startup", @"rectangle.on.rectangle", @[
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
                 SettingsRow(@"rectangle.dashed", @"Automatically hide tabs",
-                            @"Rest the pointer at the window edge to peek. Press ⌥⌘T to pin or hide tabs.", autoHideTabs),
+                            @"Rest the pointer at the window edge to peek. Use Keep Tabs Visible to pin or hide tabs.", autoHideTabs),
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"pin", @"Pinned tabs", @"Keep pinned notes at the start of the tab bar or sidebar.", pinTabs),
-                SettingsRow(@"magnifyingglass", @"Search across notes", @"Find titles and text across open notes with ⌘F.", searchNotes),
+                SettingsRow(@"magnifyingglass", @"Search across notes", @"Use Find to search titles and text across open notes.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
             ]),
         ]],
@@ -1221,6 +1480,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
             SettingsGroup(@"Window & editor", @"textformat", [self appearanceRows]),
             SettingsGroup(@"Editor Transparency", @"circle.dotted", @[[self editorTransparencyRow]]),
         ]],
+        [self shortcutsSection],
         [NPSettingsSection sectionWithTitle:@"Updates" symbol:@"arrow.down.circle" groups:@[
             SettingsGroup(@"Update checks", @"arrow.clockwise", @[
                 SettingsRow(@"arrow.clockwise", @"Automatically check for updates",
@@ -1322,6 +1582,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
 - (void)dealloc {
     [_searchTimer invalidate];
     [_highlightTimer invalidate];
+    if (_shortcutEventMonitor) [NSEvent removeMonitor:_shortcutEventMonitor];
     if ([self.automaticUpdateChecksSwitch infoForBinding:NSValueBinding]) {
         [self.automaticUpdateChecksSwitch unbind:NSValueBinding];
     }

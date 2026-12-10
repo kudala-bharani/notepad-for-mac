@@ -112,7 +112,9 @@ Open a `.md` or `.markdown` file with formatting off to edit its source text. Sa
 
 ## Keyboard shortcuts
 
-| Shortcut | Action |
+Open **Notepad → Settings → Shortcuts** to look up commands and change their key combinations. You can restore a shortcut individually or reset all shortcuts.
+
+| Default shortcut | Action |
 | --- | --- |
 | ⌘, | Open Settings |
 | ⌘T | New tab |

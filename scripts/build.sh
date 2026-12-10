@@ -107,7 +107,7 @@ swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swi
 /usr/bin/xcrun --sdk macosx clang \
     "${compiler_flags[@]}" -I "$chrome_build" \
     "${project_directory}/Sources/main.m" "${project_directory}/Sources/SessionStore.m" \
-    "${project_directory}/Sources/NotepadSettings.m" \
+    "${project_directory}/Sources/NotepadSettings.m" "${project_directory}/Sources/NotepadShortcuts.m" \
     "${project_directory}/Sources/SettingsSearchField.m" \
     "${project_directory}/Sources/LiveEditor.m" "${project_directory}/Sources/LiveFormatting.m" \
     "${project_directory}/Sources/LiveMarkdown.m" "${project_directory}/Sources/EditorTypography.m" \
