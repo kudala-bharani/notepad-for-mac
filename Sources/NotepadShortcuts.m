@@ -59,6 +59,7 @@ NSArray<NPShortcut *> *NPShortcuts(void) {
             Shortcut(@"save", @"Save", @"File", @"s", cmd, YES),
             Shortcut(@"save-as", @"Save As", @"File", @"s", cmd | shift, YES),
             Shortcut(@"reveal-in-finder", @"Reveal in Finder", @"File", @"", 0, YES),
+            Shortcut(@"export-notes", @"Export All Open Notes", @"File", @"", 0, YES),
             Shortcut(@"close-tab", @"Close Tab", @"File", @"w", cmd, YES),
             Shortcut(@"reopen-tab", @"Reopen Closed Tab", @"File", @"t", cmd | shift, YES),
             Shortcut(@"restore-tabs", @"Restore Saved Tabs", @"File", @"", 0, YES),

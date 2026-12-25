@@ -258,6 +258,35 @@ static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encodi
     return encoded;
 }
 
+- (NSString *)originalMarkdownSource {
+    if (self.markdownSource || !NPPathUsesMarkdown(self.filePath)) return self.markdownSource;
+    // Older sessions have no saved source. Only borrow it from the file version recorded by the session.
+    return [self textFromFileSnapshot];
+}
+
+- (NPMarkdownTextMode)fileMarkdownModeWithPreferredMode:(NPMarkdownTextMode)preferredMode {
+    return self.usesMarkdownFileFormat ? self.markdownMode : preferredMode;
+}
+
+- (NSData *)fileContentsForURL:(NSURL *)url preferredMode:(NPMarkdownTextMode)preferredMode
+                     savedText:(NSString **)savedText error:(NSError **)error {
+    NSString *content = self.text;
+    NPMarkdownTextMode mode = [self fileMarkdownModeWithPreferredMode:preferredMode];
+    BOOL preservesMarkdownSource = mode == NPMarkdownLiteralText;
+    if (NPPathUsesMarkdown(url.path) && (NPHasMarkdownFormatting(self.formatting) || !preservesMarkdownSource)) {
+        NPBlockStyle trailing = NPBlockBody;
+        NSAttributedString *document = NPTextWithFormatting(self.text, self.formatting, &trailing);
+        content = NPEncodeMarkdownPreservingSource(document, trailing, NPTrailingListLevelFromSnapshot(self.formatting),
+                                                   mode, preservesMarkdownSource ? nil : [self originalMarkdownSource]);
+    }
+    NSData *data = [self encodedFileContentsForText:content normalizedText:savedText];
+    if (!data && error) {
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteInapplicableStringEncodingError
+                                 userInfo:@{NSURLErrorKey: url, NSStringEncodingErrorKey: @(self.fileEncoding)}];
+    }
+    return data;
+}
+
 
 // Toggling checkboxes adds or removes prefixes. Anchor the caret relative to the
 // end of the same line so prefixes on earlier tasks don't move it to another task.

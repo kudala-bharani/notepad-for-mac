@@ -15,14 +15,17 @@
 #import "NotepadShortcuts.h"
 #import "ReleaseNotes.h"
 #import "SessionStore.h"
+#import "NoteExport.h"
 #import "SuggestedFilename.h"
 #import "TabStrip.h"
 #import "TaskListEditing.h"
 #import "TextCount.h"
 #import "WindowCursor.h"
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/resource.h>
 
 static NSUInteger assertionCount;
 
@@ -1473,6 +1476,203 @@ static void TestSuggestedFilename(void) {
     puts("PASS suggested filenames");
 }
 
+static NSURL *ExportTestFolder(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *folder = [manager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    Expect([manager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL], @"Create a folder.");
+    return folder;
+}
+
+static NPNote *DraftWithText(NSString *text) {
+    NPNote *note = [NPNote new];
+    note.text = text;
+    note.dirty = YES;
+    return note;
+}
+
+static NSString *ExportedText(NSURL *folder, NSString *name) {
+    return [NSString stringWithContentsOfURL:[folder URLByAppendingPathComponent:name] encoding:NSUTF8StringEncoding error:NULL];
+}
+
+static NSArray<NSString *> *ExportedNames(NPNoteExport *result) {
+    return [result.exportedFiles valueForKey:@"lastPathComponent"];
+}
+
+static void TestNoteExport(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *source = ExportTestFolder(), *folder = ExportTestFolder();
+    NSURL *file = [source URLByAppendingPathComponent:@"plan.txt"];
+    NSURL *list = [source URLByAppendingPathComponent:@"list.md"];
+    NSURL *unopened = [source URLByAppendingPathComponent:@"log.txt"];
+    NSData *fileContents = [@"\uFEFFOne\r\nTwo\r\n" dataUsingEncoding:NSUTF8StringEncoding];
+    NSString *listSource = @"* [ ] Milk\n* [x] Bread\n\n**Soon**";
+    Expect([fileContents writeToURL:file atomically:YES] &&
+           [[listSource dataUsingEncoding:NSUTF8StringEncoding] writeToURL:list atomically:YES] &&
+           [[@"Old" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:unopened atomically:YES], @"Create note files.");
+    Expect([[@"Keep me" dataUsingEncoding:NSUTF8StringEncoding]
+            writeToURL:[folder URLByAppendingPathComponent:@"Groceries.txt"] atomically:YES], @"Create a file in the way.");
+
+    NPNote *edited = [NPNote new], *checklist = [NPNote new], *deferred = [NPNote new];
+    Expect([edited readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+           [checklist readFileFromURL:list error:NULL] == NPFileReadUpdated &&
+           [checklist useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil] &&
+           [deferred readFileFromURL:unopened error:NULL] == NPFileReadUpdated, @"Open the files.");
+    edited.text = [edited.text stringByAppendingString:@"Three\n"];
+    edited.dirty = YES;
+    deferred.needsFileRefresh = YES;
+    Expect([[@"New" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:unopened atomically:YES], @"Change an unopened file.");
+
+    NPNote *pinned = DraftWithText(@"Groceries\nApples");
+    pinned.pinned = YES;
+    NPNote *styled = DraftWithText(@"");
+    NSMutableAttributedString *document = NPDecodeMarkdown(@"# Trip\n\n- [x] Pack **light**", NULL);
+    styled.text = document.string;
+    styled.formatting = NPFormattingSnapshot(document, NPBlockBody);
+    NPSession *session = [NPSession new];
+    [session.notes addObjectsFromArray:@[edited, checklist, deferred, DraftWithText(@"Groceries\nPears"), styled, pinned]];
+    session.selectedID = checklist.identifier;
+    NSURL *sessionURL = [source URLByAppendingPathComponent:@"session.json"];
+    Expect([session writeToURL:sessionURL error:NULL], @"Save the session before exporting.");
+    NSData *savedSession = [NSData dataWithContentsOfURL:sessionURL];
+
+    NPNoteExport *result = NPExportNotes([session notesInTabOrderWithPinning:YES], folder, NPMarkdownFormatted);
+    NSArray *names = @[@"Groceries 2.txt", @"plan.txt", @"list.md", @"log.txt", @"Groceries 3.txt", @"Trip.md"];
+    Expect([ExportedNames(result) isEqualToArray:names] && !result.skippedNotes.count,
+           [NSString stringWithFormat:@"Every open note gets its own file. Got %@.", ExportedNames(result)]);
+    Expect([ExportedText(folder, @"Groceries.txt") isEqualToString:@"Keep me"], @"A file already in the folder is left alone.");
+    Expect([ExportedText(folder, @"Groceries 2.txt") isEqualToString:@"Groceries\nApples"] &&
+           [ExportedText(folder, @"Groceries 3.txt") isEqualToString:@"Groceries\nPears"], @"Matching titles keep their own text.");
+    Expect([[NSData dataWithContentsOfURL:[folder URLByAppendingPathComponent:@"plan.txt"]]
+            isEqualToData:[@"\uFEFFOne\r\nTwo\r\nThree\r\n" dataUsingEncoding:NSUTF8StringEncoding]],
+           @"The copy has unsaved edits and the file's line endings and byte-order mark.");
+    Expect([ExportedText(folder, @"list.md") isEqualToString:listSource], @"An unedited Markdown file keeps its source.");
+    Expect([ExportedText(folder, @"log.txt") isEqualToString:@"New"], @"An unopened tab exports the current file.");
+    NSString *trip = ExportedText(folder, @"Trip.md");
+    Expect([trip containsString:@"# Trip"] && [trip containsString:@"[x] Pack **light**"], @"A formatted draft is exported as Markdown.");
+
+    Expect([[NSData dataWithContentsOfURL:file] isEqualToData:fileContents], @"The original file is unchanged.");
+    Expect([session writeToURL:sessionURL error:NULL] &&
+           [[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:sessionURL] options:0 error:NULL]
+            isEqual:[NSJSONSerialization JSONObjectWithData:savedSession options:0 error:NULL]] &&
+           deferred.needsFileRefresh && [deferred.text isEqualToString:@"Old"], @"Exporting doesn't change the session.");
+
+    result = NPExportNotes(@[edited], source, NPMarkdownFormatted);
+    Expect([ExportedNames(result) isEqualToArray:@[@"plan 2.txt"]] &&
+           [[NSData dataWithContentsOfURL:file] isEqualToData:fileContents], @"Exporting beside the original doesn't replace it.");
+    [manager removeItemAtURL:source error:NULL];
+    [manager removeItemAtURL:folder error:NULL];
+    puts("PASS note export");
+}
+
+static void TestNoteExportFilenames(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *folder = ExportTestFolder(), *source = ExportTestFolder();
+    NSArray *drafts = @[DraftWithText(@""), DraftWithText(@" \n"), DraftWithText(@"../../etc: x"), DraftWithText(@"todo.txt"),
+                        DraftWithText(@"todo"), DraftWithText(@"Caf\u00e9"), DraftWithText(@"Cafe\u0301")];
+    NSArray *names = ExportedNames(NPExportNotes(drafts, folder, NPMarkdownFormatted));
+    Expect([[names subarrayWithRange:NSMakeRange(0, 5)]
+            isEqualToArray:@[@"Untitled.txt", @"Untitled 2.txt", @"-..-etc-x.txt", @"todo.txt", @"todo 2.txt"]] &&
+           [names[6] hasSuffix:@" 2.txt"], [NSString stringWithFormat:@"Blank, unsafe, and matching titles are handled. Got %@.", names]);
+    Expect([manager contentsOfDirectoryAtURL:folder includingPropertiesForKeys:nil options:0 error:NULL].count == drafts.count,
+           @"Every draft is written inside the folder.");
+
+    BOOL caseSensitive = ![manager fileExistsAtPath:[folder URLByAppendingPathComponent:@"TODO.txt"].path];
+    NPNoteExport *variant = NPExportNotes(@[DraftWithText(@"TODO")], folder, NPMarkdownFormatted);
+    Expect([variant.exportedFiles.firstObject.lastPathComponent isEqualToString:caseSensitive ? @"TODO.txt" : @"TODO 3.txt"] &&
+           [ExportedText(folder, @"todo.txt") isEqualToString:@"todo.txt"],
+           @"Case variants follow the destination volume's naming rules without overwriting a note.");
+
+    NSURL *link = [folder URLByAppendingPathComponent:@"Linked.txt"];
+    NSURL *target = [source URLByAppendingPathComponent:@"target.txt"];
+    Expect([manager createSymbolicLinkAtURL:link withDestinationURL:target error:NULL] &&
+           [manager createDirectoryAtURL:[folder URLByAppendingPathComponent:@"Folder.txt"]
+             withIntermediateDirectories:NO attributes:nil error:NULL], @"Create a dangling link and a folder.");
+    names = ExportedNames(NPExportNotes(@[DraftWithText(@"Linked"), DraftWithText(@"Folder")], folder, NPMarkdownFormatted));
+    Expect([names isEqualToArray:@[@"Linked 2.txt", @"Folder 2.txt"]] && ![manager fileExistsAtPath:target.path],
+           @"Links and folders with the same name are left alone.");
+
+    NSString *stem = [@"" stringByPaddingToLength:251 withString:@"a" startingAtIndex:0];
+    NSURL *file = [source URLByAppendingPathComponent:[stem stringByAppendingString:@".txt"]];
+    NPNote *note = [NPNote new];
+    Expect([[@"Long" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:file atomically:NO] &&
+           [note readFileFromURL:file error:NULL] == NPFileReadUpdated, @"Open a file with the longest name.");
+    names = ExportedNames(NPExportNotes(@[note, note], folder, NPMarkdownFormatted));
+    Expect([names isEqualToArray:@[file.lastPathComponent, [[stem substringToIndex:249] stringByAppendingString:@" 2.txt"]]],
+           @"A number still fits when the name is as long as it can be.");
+
+    NSMutableAttributedString *bold = NPDecodeMarkdown(@"**Bold**", NULL);
+    note.filePath = [source URLByAppendingPathComponent:@"styled.v2.txt"].path;
+    note.text = bold.string;
+    note.formatting = NPFormattingSnapshot(bold, NPBlockBody);
+    NPExportNotes(@[note], folder, NPMarkdownFormatted);
+    Expect([ExportedText(folder, @"styled.v2.md") isEqualToString:@"**Bold**"],
+           @"Formatting added to a plain-text file is kept in a Markdown copy.");
+    NSString *longName = [stem stringByAppendingString:@"xxxx"];
+    note.filePath = [source URLByAppendingPathComponent:longName].path;
+    NPNoteExport *formatted = NPExportNotes(@[note], folder, NPMarkdownFormatted);
+    Expect(formatted.exportedFiles.count == 1 &&
+           [formatted.exportedFiles.firstObject.lastPathComponent isEqualToString:
+               [[longName substringToIndex:252] stringByAppendingString:@".md"]] &&
+           [ExportedText(folder, formatted.exportedFiles.firstObject.lastPathComponent) isEqualToString:@"**Bold**"],
+           @"Make room for the Markdown extension even on the first copy.");
+    [manager removeItemAtURL:folder error:NULL];
+    [manager removeItemAtURL:source error:NULL];
+    puts("PASS note export filenames");
+}
+
+static void TestExportMissingOriginal(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *folder = ExportTestFolder();
+    NSURL *original = [folder URLByAppendingPathComponent:@"Plan.txt"];
+    NPNote *restored = [NPNote new];
+    Expect([@"Original" writeToURL:original atomically:YES encoding:NSUTF8StringEncoding error:NULL] &&
+           [restored readFileFromURL:original error:NULL] == NPFileReadUpdated &&
+           [manager removeItemAtURL:original error:NULL], @"Remove a file after the session has read it.");
+    restored.needsFileRefresh = YES;
+    NPNoteExport *result = NPExportNotes(@[DraftWithText(@"Plan\nDraft"), restored], folder, NPMarkdownFormatted);
+    Expect(![manager fileExistsAtPath:original.path] && !result.skippedNotes.count &&
+           [ExportedText(folder, @"Plan 2.txt") isEqualToString:@"Plan\nDraft"] &&
+           [ExportedText(folder, @"Plan 3.txt") isEqualToString:@"Original"],
+           [NSString stringWithFormat:@"Reserve the missing original and keep both tabs' contents. Got %@ and %@.",
+                                      ExportedNames(result), ExportedText(folder, @"Plan 2.txt")]);
+    [manager removeItemAtURL:folder error:NULL];
+}
+
+static void TestNoteExportFailures(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *folder = ExportTestFolder();
+    unichar halfEmoji = 0xD83D;
+    NSString *broken = [@"Broken\n" stringByAppendingString:[NSString stringWithCharacters:&halfEmoji length:1]];
+    NSArray *notes = @[DraftWithText(@"First"), DraftWithText(broken), DraftWithText(@"Last")];
+    NPNoteExport *result = NPExportNotes(notes, folder, NPMarkdownFormatted);
+    Expect([ExportedNames(result) isEqualToArray:@[@"First.txt", @"Last.txt"]] && result.skippedNotes.count == 1 &&
+           [result.skippedNotes.firstObject hasPrefix:@"Broken.txt: "], @"One failure doesn't stop the other notes.");
+    Expect([result.summary containsString:@"2 of 3"] && [result.details containsString:@"Broken.txt"] &&
+           [result.details containsString:@"First.txt"] && [result.details containsString:@"Last.txt"],
+           @"The report names both skipped and exported notes.");
+
+    NSURL *missing = [folder URLByAppendingPathComponent:@"missing" isDirectory:YES];
+    result = NPExportNotes(notes, missing, NPMarkdownFormatted);
+    Expect(!result.exportedFiles.count && result.skippedNotes.count == 3 && ![manager fileExistsAtPath:missing.path],
+           @"A folder that has gone away is reported and not recreated.");
+
+    // A file size limit stops the write partway, like a full disk.
+    struct rlimit original, limited;
+    getrlimit(RLIMIT_FSIZE, &original);
+    limited = original;
+    limited.rlim_cur = 1024;
+    void (*handler)(int) = signal(SIGXFSZ, SIG_IGN);
+    setrlimit(RLIMIT_FSIZE, &limited);
+    NSString *large = [@"Large\n" stringByPaddingToLength:4096 withString:@"text " startingAtIndex:0];
+    result = NPExportNotes(@[DraftWithText(large)], folder, NPMarkdownFormatted);
+    setrlimit(RLIMIT_FSIZE, &original);
+    signal(SIGXFSZ, handler);
+    Expect(result.skippedNotes.count == 1 && ![manager fileExistsAtPath:[folder URLByAppendingPathComponent:@"Large.txt"].path],
+           @"A write that stops partway doesn't leave a file behind.");
+    [manager removeItemAtURL:folder error:NULL];
+    puts("PASS note export failures");
+}
+
 static void TestSettingsDefaults(void) {
     NSString *suite = [@"org.example.notepad.defaults-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -1482,6 +1682,7 @@ static void TestSettingsDefaults(void) {
            ![defaults boolForKey:NPSpellCheckDefaultsKey] &&
            [[defaults objectForKey:NPReorderChecklistItemsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSuggestFilenamesDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPExportNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPDuplicateTabsDefaultsKey] isEqual:@NO] &&
@@ -4684,6 +4885,10 @@ int main(void) {
         TestLineNumbers();
         TestTextCount();
         TestSuggestedFilename();
+        TestNoteExport();
+        TestNoteExportFilenames();
+        TestExportMissingOriginal();
+        TestNoteExportFailures();
         TestFeatureOverview();
         TestNoteSearch();
         TestNoteSearchPages();

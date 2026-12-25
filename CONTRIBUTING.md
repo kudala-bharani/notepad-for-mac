@@ -77,6 +77,7 @@ Document where to find the setting and what changes when it is enabled.
 | `Sources/TextCount.*` | Word and character counts |
 | `Sources/EditorTypography.*` | Font choices, style variants, and text-size limits |
 | `Sources/SuggestedFilename.*` | Filename suggestions for new drafts |
+| `Sources/NoteExport.*` | Copying open notes to a folder |
 | `Sources/SessionStore.*` | Tab models, saved drafts, and session persistence |
 | `Tests/NotepadTests.m` | Native regression tests |
 | `Resources/` | App metadata, icons, and release notes |

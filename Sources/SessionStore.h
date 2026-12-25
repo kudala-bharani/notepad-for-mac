@@ -37,6 +37,12 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 - (void)adoptFileTextFormatIfNeededFromContents:(NSData *)contents;
 - (nullable NSData *)encodedFileContentsForText:(NSString *)text
                                  normalizedText:(NSString * _Nullable * _Nullable)normalizedText;
+- (nullable NSString *)originalMarkdownSource;
+- (NPMarkdownTextMode)fileMarkdownModeWithPreferredMode:(NPMarkdownTextMode)preferredMode;
+// Encodes the note as saving to this URL would, without changing the note.
+- (nullable NSData *)fileContentsForURL:(NSURL *)url preferredMode:(NPMarkdownTextMode)preferredMode
+                              savedText:(NSString * _Nullable * _Nullable)savedText
+                                  error:(NSError * _Nullable * _Nullable)error;
 
 - (BOOL)useMarkdownRepresentation:(NPMarkdownTextMode)mode
               readOriginalSource:(NSString * _Nullable (^ _Nullable)(void))readOriginalSource;

@@ -12,6 +12,7 @@
 #import "KanbanView.h"
 #import "LineNumberView.h"
 #import "SessionStore.h"
+#import "NoteExport.h"
 #import "SuggestedFilename.h"
 #import "TabStrip.h"
 #import "TextCount.h"
@@ -296,6 +297,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL pinsTabs;
 @property (nonatomic) BOOL duplicatesTabs;
 @property (nonatomic, strong) NSMenuItem *pinTabMenuItem;
+@property (nonatomic, strong) NSMenuItem *exportNotesMenuItem;
 @property (nonatomic) BOOL searchAcrossNotes;
 @property (nonatomic, strong) NSMenuItem *currentNoteFindMenuItem;
 @property (nonatomic, strong) NPNoteSearchPopup *noteSearchPopup;
@@ -312,6 +314,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL clickablePastedURLs;
 @property (nonatomic) BOOL showsLineNumbers;
 @property (nonatomic) BOOL suggestsFilenames;
+@property (nonatomic) BOOL exportsNotes;
 @property (nonatomic) BOOL showsTextCount;
 @property (nonatomic, strong) NSTextField *textCountLabel;
 @property (nonatomic, strong) NSLayoutConstraint *textCountAfterWarning;
@@ -492,6 +495,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [file addItem:ShortcutMenuItem(@"save", @"Save", @selector(saveFile:), self)];
     [file addItem:ShortcutMenuItem(@"save-as", @"Save As…", @selector(saveFileAs:), self)];
     [file addItem:ShortcutMenuItem(@"reveal-in-finder", @"Reveal in Finder", @selector(revealInFinder:), self)];
+    self.exportNotesMenuItem = ShortcutMenuItem(@"export-notes", @"Export All Open Notes…", @selector(exportNotes:), self);
+    self.exportNotesMenuItem.hidden = !self.exportsNotes;
+    [file addItem:self.exportNotesMenuItem];
     [file addItem:NSMenuItem.separatorItem];
     [file addItem:ShortcutMenuItem(@"close-tab", @"Close Tab", @selector(closeTab:), self)];
     [file addItem:ShortcutMenuItem(@"reopen-tab", @"Reopen Closed Tab", @selector(reopenTab:), self)];
@@ -697,6 +703,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.reordersChecklistItems = [defaults boolForKey:NPReorderChecklistItemsDefaultsKey];
     self.restoresTabs = [defaults boolForKey:NPRestoreTabsDefaultsKey];
     self.suggestsFilenames = [defaults boolForKey:NPSuggestFilenamesDefaultsKey];
+    self.exportsNotes = [defaults boolForKey:NPExportNotesDefaultsKey];
     self.autoHidesTabs = [defaults boolForKey:NPAutoHideTabsDefaultsKey];
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
@@ -751,6 +758,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self updateFormattingMenus];
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
+    self.exportNotesMenuItem.hidden = !self.exportsNotes;
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [self dismissNoteSearch];
     if (self.markdownEnabled != wasMarkdownEnabled || self.checkboxesEnabled != wereCheckboxesEnabled) {
@@ -1630,12 +1638,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     scroll.hasHorizontalScroller = !wrap;
 }
 
-- (NSString *)originalMarkdownSourceForNote:(NPNote *)note {
-    if (note.markdownSource || !NPPathUsesMarkdown(note.filePath)) return note.markdownSource;
-    // Older sessions have no saved source. Only borrow it from the file version recorded by the session.
-    return [note textFromFileSnapshot];
-}
-
 - (NPMarkdownTextMode)preferredMarkdownMode {
     if (!self.markdownEnabled) return NPMarkdownLiteralText;
     return self.checkboxesEnabled ? NPMarkdownFormatted : NPMarkdownLiteralTasks;
@@ -1645,7 +1647,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSString *previousText = note.text;
     NSDictionary *previousFormatting = note.formatting ?: @{};
     if (![note useMarkdownRepresentation:self.preferredMarkdownMode readOriginalSource:^{
-        return [self originalMarkdownSourceForNote:note];
+        return [note originalMarkdownSource];
     }]) return;
 
     NPLiveEditor *editor = (NPLiveEditor *)self.editors[note.identifier].documentView;
@@ -2310,6 +2312,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         return self.session.notes.count + [self utilityTabs].count > 1;
     }
     if (item.action == @selector(saveFile:) || item.action == @selector(saveFileAs:)) return self.visibleNote != nil;
+    if (item.action == @selector(exportNotes:)) return self.exportsNotes && self.session.notes.count > 0;
     if (item.action == @selector(revealInFinder:)) return [self.visibleNote existingFileURL] != nil;
     if (item.action == @selector(formatInline:)) return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
     if (item.action == @selector(formatBlock:)) return self.markdownEnabled && [self activeEditor] != nil;
@@ -2597,31 +2600,45 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[url]];
 }
 
+- (void)exportNotes:(id)sender {
+    NSOpenPanel *panel = NSOpenPanel.openPanel;
+    panel.canChooseFiles = NO;
+    panel.canChooseDirectories = YES;
+    panel.canCreateDirectories = YES;
+    panel.message = @"Choose a folder for copies of your open notes.";
+    panel.prompt = @"Export";
+    if ([panel runModal] != NSModalResponseOK) return;
+
+    NSArray<NPNote *> *notes = [self.session notesInTabOrderWithPinning:self.pinsTabs];
+    NPNoteExport *result = NPExportNotes(notes, panel.URL, self.preferredMarkdownMode);
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = result.summary;
+    if (result.skippedNotes.count) {
+        NSScrollView *scroll = NSTextView.scrollableTextView;
+        scroll.frame = NSMakeRect(0, 0, 360, 140);
+        NSTextView *details = scroll.documentView;
+        details.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
+        details.string = result.details;
+        details.editable = NO;
+        alert.accessoryView = scroll;
+    }
+    [alert addButtonWithTitle:@"OK"];
+    [alert runModal];
+}
+
 - (void)writeNote:(NPNote *)note toURL:(NSURL *)url {
     NSError *error = nil;
-    NSString *content = note.text;
+    NSString *content = nil;
     BOOL markdownFile = NPPathUsesMarkdown(url.path);
-    NPMarkdownTextMode mode = note.usesMarkdownFileFormat ? note.markdownMode : self.preferredMarkdownMode;
-    BOOL preservesMarkdownSource = mode == NPMarkdownLiteralText;
-    if (markdownFile && (NPHasMarkdownFormatting(note.formatting) || !preservesMarkdownSource)) {
-        NPBlockStyle trailing = NPBlockBody;
-        NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, &trailing);
-        NSString *originalSource = preservesMarkdownSource ? nil : [self originalMarkdownSourceForNote:note];
-        content = NPEncodeMarkdownPreservingSource(document, trailing, NPTrailingListLevelFromSnapshot(note.formatting),
-                                                   mode, originalSource);
-    }
-    NSData *data = [note encodedFileContentsForText:content normalizedText:&content];
-    if (!data) {
-        error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileWriteInapplicableStringEncodingError
-                                 userInfo:@{NSURLErrorKey: url, NSStringEncodingErrorKey: @(note.fileEncoding)}];
-    }
+    NPMarkdownTextMode mode = [note fileMarkdownModeWithPreferredMode:self.preferredMarkdownMode];
+    NSData *data = [note fileContentsForURL:url preferredMode:self.preferredMarkdownMode savedText:&content error:&error];
     if (!data || ![data writeToURL:url options:NSDataWritingAtomic error:&error]) {
         [self showError:error title:@"Couldn’t save the text file."];
         return;
     }
     note.filePath = url.path;
     note.markdownMode = markdownFile ? mode : NPMarkdownFormatted;
-    note.markdownSource = markdownFile && !preservesMarkdownSource ? content : nil;
+    note.markdownSource = markdownFile && mode != NPMarkdownLiteralText ? content : nil;
     note.dirty = NO;
     [note recordFileSnapshotWithContents:data modificationDate:NPFileModificationDate(url)];
     [self.tabViews[note.identifier] displayNote:note selected:note == self.visibleNote];

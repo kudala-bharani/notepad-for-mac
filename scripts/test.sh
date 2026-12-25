@@ -36,6 +36,7 @@ swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swi
     "${repository_directory}/Sources/NoteSearchPopup.m" \
     "${repository_directory}/Sources/WindowCursor.m" \
     "${repository_directory}/Sources/SuggestedFilename.m" \
+    "${repository_directory}/Sources/NoteExport.m" \
     "${repository_directory}/Sources/TextCount.m" \
     "${repository_directory}/Sources/FeatureOverview.m" \
     "${repository_directory}/Sources/ReleaseNotes.m" \
