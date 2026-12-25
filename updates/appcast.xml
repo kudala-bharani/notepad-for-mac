@@ -3,25 +3,27 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.8.7</title>
-            <pubDate>Fri, 25 Dec 2026 12:39:18 -0500</pubDate>
-            <sparkle:version>26</sparkle:version>
-            <sparkle:shortVersionString>1.8.7</sparkle:shortVersionString>
+            <title>1.8.8</title>
+            <pubDate>Fri, 25 Dec 2026 16:57:15 -0500</pubDate>
+            <sparkle:version>27</sparkle:version>
+            <sparkle:shortVersionString>1.8.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.7
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.8
 
-Thanks to ILIA ([@iaghp](https://github.com/iaghp)) for all three improvements in this release.
+Thanks to ILIA ([@iaghp](https://github.com/iaghp)) for all five contributions in this release.
 
 ### Added
 
-- **Reveal in Finder.** Choose **File → Reveal in Finder** to locate a saved note without saving your latest edits.
-- **Word and character count.** Turn on **Show word and character count** in Settings → Editing → Writing to see the totals below your note. Select text to count just that passage.
+- **Copy a note.** Turn on **Duplicate tabs** in Settings → Tabs & Drafts. Right-click a note tab and choose **Duplicate Tab** to start a separate draft with the same formatting and unsaved edits.
+- **Filename suggestions.** Turn on **Suggest filenames for new drafts** in Settings → Tabs & Drafts. The first time you save a draft, Notepad suggests a name from its first nonblank line. You can edit it before saving.
+- **Export to a folder.** Enable **Export all open notes** in Settings → Tabs & Drafts, then choose **File → Export All Open Notes…** to copy your notes to a folder. Copies include unsaved edits. Existing files stay untouched.
+- **Line numbers.** Turn on **Show line numbers** in Settings → Editing. A wrapped line keeps one number, and the numbers stay out of copied text and saved files.
 
 ### Changed
 
-- **All Tabs.** When two files have the same name, the menu shows just enough of each folder path to tell them apart.
+- **Tab accessibility.** VoiceOver can identify selected and pinned tabs in both layouts. Use **Window → Move Tab Earlier** or **Move Tab Later** to reorder notes, even with dragging off. Assign shortcuts in Settings → Shortcuts.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.7-preview/Notepad-1.8.7.dmg" length="3431349" type="application/octet-stream" sparkle:edSignature="526zn3iVV2hE3YK8Wlvw4wP0i/9NYDwR847DbyDHl15gyZvvoa5zqJPcmbRGySy6WfHTj72+6mkLZQ0wnPpoCw=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.8-preview/Notepad-1.8.8.dmg" length="3471082" type="application/octet-stream" sparkle:edSignature="Hida0GC6BOTwncpLz4cEe5Ok2tMkPKL1Z4PTQ0EO6hl5N5Swyic8YJBp77oZeLnD6lghIGBXSVcCeLLMLB/lAg=="/>
         </item>
     </channel>
 </rss>
