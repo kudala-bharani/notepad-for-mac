@@ -3659,6 +3659,39 @@ static void TestTabOrderRoundTrip(void) {
     puts("PASS tab order restore");
 }
 
+static void TestTabOrderSteps(void) {
+    NPSession *session = [NPSession new];
+    NSMutableArray<NPNote *> *notes = [NSMutableArray array];
+    for (NSString *text in @[@"A", @"P", @"B", @"C", @"Q"]) {
+        NPNote *note = [NPNote new];
+        note.text = text;
+        note.pinned = [@[@"P", @"Q"] containsObject:text];
+        [notes addObject:note];
+    }
+    [session.notes addObjectsFromArray:notes];
+    NPNote *a = notes[0], *p = notes[1], *b = notes[2], *c = notes[3], *q = notes[4];
+
+    Expect([session insertionIndexForMovingNote:a later:NO keepingPinnedPositions:YES] == NSNotFound &&
+           [session insertionIndexForMovingNote:c later:YES keepingPinnedPositions:YES] == NSNotFound,
+           @"Ordinary tabs stop at either end, even with pinned notes around them.");
+    Expect([session insertionIndexForMovingNote:p later:YES keepingPinnedPositions:YES] == NSNotFound &&
+           [session insertionIndexForMovingNote:q later:NO keepingPinnedPositions:YES] == NSNotFound, @"Pinned tabs stay put.");
+    Expect([session insertionIndexForMovingNote:[NPNote new] later:YES keepingPinnedPositions:NO] == NSNotFound &&
+           [[NPSession new] insertionIndexForMovingNote:a later:YES keepingPinnedPositions:YES] == NSNotFound,
+           @"A closed note has nowhere to move.");
+
+    NSUInteger index = [session insertionIndexForMovingNote:a later:YES keepingPinnedPositions:YES];
+    Expect([session moveNote:a toInsertionIndex:index keepingPinnedPositions:YES] &&
+           [session.notes isEqualToArray:(@[b, p, a, c, q])], @"Moving later passes one ordinary tab.");
+    index = [session insertionIndexForMovingNote:c later:NO keepingPinnedPositions:YES];
+    Expect([session moveNote:c toInsertionIndex:index keepingPinnedPositions:YES] &&
+           [session.notes isEqualToArray:(@[b, p, c, a, q])], @"Moving earlier passes one ordinary tab.");
+    index = [session insertionIndexForMovingNote:b later:YES keepingPinnedPositions:NO];
+    Expect([session moveNote:b toInsertionIndex:index keepingPinnedPositions:NO] &&
+           [session.notes isEqualToArray:(@[p, b, c, a, q])], @"With pinning off, every tab counts.");
+    puts("PASS tab order steps");
+}
+
 static void TestNoteSearchLayout(void) {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 330, 240)
                                                    styleMask:NSWindowStyleMaskTitled
@@ -4516,6 +4549,7 @@ int main(void) {
         TestTabSidebarLayout();
         TestNoteSearchLayout();
         TestTabOrderRoundTrip();
+        TestTabOrderSteps();
         TestTabHover();
         TestTabDragMotion();
         TestPinnedTabStripLayout();

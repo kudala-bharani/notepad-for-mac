@@ -85,6 +85,8 @@ NSArray<NPShortcut *> *NPShortcuts(void) {
             Shortcut(@"minimize", @"Minimize Window", @"Window", @"m", cmd, NO),
             Shortcut(@"next-tab", @"Select Next Tab", @"Window", @"\t", ctrl, YES),
             Shortcut(@"previous-tab", @"Select Previous Tab", @"Window", @"\t", ctrl | shift, YES),
+            Shortcut(@"move-tab-earlier", @"Move Tab Earlier", @"Window", @"", 0, YES),
+            Shortcut(@"move-tab-later", @"Move Tab Later", @"Window", @"", 0, YES),
             Shortcut(@"pin-tab", @"Pin or Unpin Tab", @"Window", @"", 0, YES),
             ContextShortcut(@"move-search-selection", @"Move Through Note Search Results", @"↑ / ↓"),
             ContextShortcut(@"open-search-selection", @"Open Selected Note Search Result", @"Return"),

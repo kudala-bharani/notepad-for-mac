@@ -539,6 +539,16 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     return YES;
 }
 
+- (NSUInteger)insertionIndexForMovingNote:(NPNote *)note later:(BOOL)later keepingPinnedPositions:(BOOL)keepingPinnedPositions {
+    NSArray<NPNote *> *movable = self.notes;
+    if (keepingPinnedPositions) {
+        movable = [movable filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"pinned == NO"]];
+    }
+    NSUInteger index = [movable indexOfObjectIdenticalTo:note];
+    if (index == NSNotFound || index == (later ? movable.count - 1 : 0)) return NSNotFound;
+    return later ? index + 2 : index - 1;
+}
+
 - (NSArray<NPNote *> *)notesInTabOrderWithPinning:(BOOL)pinning {
     if (!pinning) return [self.notes copy];
     NSMutableArray<NPNote *> *ordered = [NSMutableArray arrayWithCapacity:self.notes.count];

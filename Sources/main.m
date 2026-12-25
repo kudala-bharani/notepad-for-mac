@@ -130,8 +130,9 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)displayTitle:(NSString *)title toolTip:(NSString *)toolTip selected:(BOOL)selected {
     self.tabTitle = title;
     self.accessibilityLabel = title;
-    self.selectButton.accessibilityLabel = title;
     self.selectButton.toolTip = toolTip;
+    // The tooltip repeats the title, and VoiceOver would read it as help.
+    self.selectButton.accessibilityHelp = @"";
     self.closeButton.accessibilityLabel = [NSString stringWithFormat:@"Close %@", title];
     __weak NSButton *close = self.closeButton;
     NSMutableArray<NSAccessibilityCustomAction *> *actions = [NSMutableArray arrayWithObject:[[NSAccessibilityCustomAction alloc]
@@ -148,7 +149,22 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
     }
     self.selectButton.accessibilityCustomActions = actions;
     self.selected = selected;
+    [self updateAccessibilityState];
     [self updateFace];
+}
+
+- (void)updateAccessibilityState {
+    NSButton *button = self.selectButton;
+    BOOL pinned = [self.symbol isEqualToString:@"pin.fill"];
+    NSString *label = pinned ? [self.tabTitle stringByAppendingString:@", pinned"] : self.tabTitle;
+    if (![button.accessibilityLabel isEqualToString:label]) {
+        button.accessibilityLabel = label;
+        NSAccessibilityPostNotification(button, NSAccessibilityTitleChangedNotification);
+    }
+    if (![button.accessibilityValue isEqual:@(self.selected)]) {
+        button.accessibilityValue = @(self.selected);
+        NSAccessibilityPostNotification(button, NSAccessibilityValueChangedNotification);
+    }
 }
 
 - (void)displayNote:(NPNote *)note selected:(BOOL)selected {
@@ -171,6 +187,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
     }
     self.pinActionItem.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
     [self displayTitle:title toolTip:note.filePath ?: title selected:selected];
+    self.selectButton.accessibilityHelp = note.filePath.stringByDeletingLastPathComponent ?: @"";
 }
 
 - (BOOL)isCompact {
@@ -553,6 +570,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [window addItem:NSMenuItem.separatorItem];
     [window addItem:ShortcutMenuItem(@"next-tab", @"Select Next Tab", @selector(nextTab:), self)];
     [window addItem:ShortcutMenuItem(@"previous-tab", @"Select Previous Tab", @selector(previousTab:), self)];
+    NSMenuItem *moveEarlier = ShortcutMenuItem(@"move-tab-earlier", @"Move Tab Earlier", @selector(moveTab:), self);
+    moveEarlier.tag = -1;
+    [window addItem:moveEarlier];
+    NSMenuItem *moveLater = ShortcutMenuItem(@"move-tab-later", @"Move Tab Later", @selector(moveTab:), self);
+    moveLater.tag = 1;
+    [window addItem:moveLater];
     self.pinTabMenuItem = ShortcutMenuItem(@"pin-tab", @"Pin Tab", @selector(toggleNotePin:), self);
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [window addItem:self.pinTabMenuItem];
@@ -856,6 +879,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     strip.tabHoverAppearance = ^(NSView *tab, BOOL hovered) {
         [(NPTab *)tab setHovered:hovered];
     };
+    strip.tabDocument.accessibilityElement = YES;
+    strip.tabDocument.accessibilityRole = NSAccessibilityTabGroupRole;
+    strip.tabDocument.accessibilityLabel = @"Tabs";
     strip.translatesAutoresizingMaskIntoConstraints = NO;
     strip.wantsLayer = YES;
     self.tabStrip = strip;
@@ -1699,6 +1725,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSButton *select = [NSButton buttonWithTitle:@"" target:self action:@selector(tabClicked:)];
     select.bordered = NO;
     select.transparent = YES;
+    select.accessibilityRole = NSAccessibilityRadioButtonRole;
+    select.accessibilitySubrole = NSAccessibilityTabButtonSubrole;
     NSButton *close = [NSButton buttonWithTitle:@"" target:self action:@selector(tabCloseClicked:)];
     close.bordered = NO;
     close.transparent = YES;
@@ -1811,8 +1839,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (BOOL)moveNoteTab:(NPTab *)tab toInsertionIndex:(NSUInteger)index {
     NPNote *note = [self noteForTabButton:tab.selectButton];
-    if (!note || !self.dragToReorderTabs ||
-        ![self.session moveNote:note toInsertionIndex:index keepingPinnedPositions:self.pinsTabs]) return NO;
+    return note && self.dragToReorderTabs && [self moveNote:note toInsertionIndex:index];
+}
+
+- (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index {
+    if (![self.session moveNote:note toInsertionIndex:index keepingPinnedPositions:self.pinsTabs]) return NO;
     self.needsSave = YES;
     [self saveSessionShowingError:NO];
     return YES;
@@ -1824,6 +1855,27 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     // A tab that hasn't been opened yet can still hold an older version of its file.
     [self editorForNote:note];
     [self selectNote:[self.session duplicateNote:note]];
+}
+
+- (NSUInteger)insertionIndexForMoveItem:(NSMenuItem *)item {
+    if (!self.visibleNote) return NSNotFound;
+    return [self.session insertionIndexForMovingNote:self.visibleNote later:item.tag > 0 keepingPinnedPositions:self.pinsTabs];
+}
+
+- (void)moveTab:(NSMenuItem *)sender {
+    NPNote *note = self.visibleNote;
+    NSUInteger index = [self insertionIndexForMoveItem:sender];
+    if (index == NSNotFound || ![self moveNote:note toInsertionIndex:index]) return;
+    [self refreshTabs];
+
+    NSArray<NSView *> *tabs = self.tabStrip.tabDocument.subviews;
+    NSUInteger position = [tabs indexOfObjectIdenticalTo:self.tabViews[note.identifier]] + 1;
+    NSString *message = [NSString stringWithFormat:@"%@, tab %lu of %lu", NPNoteTitle(note),
+                         (unsigned long)position, (unsigned long)tabs.count];
+    NSAccessibilityPostNotificationWithUserInfo(self.window, NSAccessibilityAnnouncementRequestedNotification, @{
+        NSAccessibilityAnnouncementKey: message,
+        NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh),
+    });
 }
 
 - (void)toggleNotePin:(NSMenuItem *)sender {
@@ -2239,6 +2291,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (item.action == @selector(performCurrentNoteFind:)) return [self activeEditor] != nil;
     if (item.action == @selector(restoreSavedTabs:)) return self.session.savedNotes.count > 0;
     if (item.action == @selector(reopenTab:)) return self.session.closedNotes.count > 0;
+    if (item.action == @selector(moveTab:)) return [self insertionIndexForMoveItem:item] != NSNotFound;
     if (item.action == @selector(nextTab:) || item.action == @selector(previousTab:)) {
         return self.session.notes.count + [self utilityTabs].count > 1;
     }

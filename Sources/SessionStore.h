@@ -65,6 +65,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 - (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index;
 // When keeping pins in place, the index counts only ordinary tabs.
 - (BOOL)moveNote:(NPNote *)note toInsertionIndex:(NSUInteger)index keepingPinnedPositions:(BOOL)keepingPinnedPositions;
+// The gap one place earlier or later, or NSNotFound when the note can't move that way.
+- (NSUInteger)insertionIndexForMovingNote:(NPNote *)note later:(BOOL)later keepingPinnedPositions:(BOOL)keepingPinnedPositions;
 
 + (nullable instancetype)loadFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)writeToURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
