@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.7-preview/Notepad-1.8.7.dmg"><strong>Download for Mac</strong></a>
+  <a href="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.8-preview/Notepad-1.8.8.dmg"><strong>Download for Mac</strong></a>
   · <a href="https://kudala-bharani.github.io/notepad/">Website</a>
   · <a href="docs/guide.md">User guide</a>
   · <a href="#make-your-first-contribution">Contribute</a>
@@ -36,7 +36,7 @@ Start with plain text. When you want more, press **⌘,** and choose what to tur
 
 ## Install
 
-[Download the 1.8.7 preview](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.8.7-preview) for macOS 13 Ventura or later. The same signed and notarized disk image works on Apple silicon and Intel Macs.
+[Download the 1.8.8 preview](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.8.8-preview) for macOS 13 Ventura or later. The same signed and notarized disk image works on Apple silicon and Intel Macs.
 
 Open the `.dmg` and drag **Notepad** into **Applications**. For future versions, choose **Notepad → Check for Updates…**.
 
