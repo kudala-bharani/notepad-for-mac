@@ -1175,6 +1175,10 @@ static void CopyListMarker(NSAttributedString *source, NSUInteger position,
     return MAX(10, [self effectiveTextSize] * 0.93);
 }
 
+- (NSFont *)trailingBlockFont {
+    return NPEditorFont([self enabledBlockStyle:self.trailingBlock], 0, [self effectiveTextSize], self.preferredFontName);
+}
+
 - (NSRect)trailingListLine {
     NSLayoutManager *layout = self.layoutManager;
     NSRect extra = layout.extraLineFragmentRect;

@@ -16,6 +16,9 @@ NS_ASSUME_NONNULL_BEGIN
           listLevel:(NSUInteger)listLevel;
 - (NSDictionary *)formattingSnapshot;
 - (void)refreshTypingAttributes;
+- (CGFloat)effectiveTextSize;
+- (NSFont *)trailingBlockFont;
+- (NSRect)trailingListLine;
 - (void)applyBlockStyle:(NPBlockStyle)style;
 - (void)toggleInlineStyle:(NPInlineStyle)style;
 - (BOOL)hasTaskAtSelection;

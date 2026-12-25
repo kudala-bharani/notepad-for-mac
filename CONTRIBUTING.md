@@ -70,6 +70,7 @@ Document where to find the setting and what changes when it is enabled.
 | `Sources/NoteSearch*` | Finding, grouping, and displaying note matches |
 | `Sources/KanbanBoard.*`, `Sources/KanbanView.*` | Board storage, card editing, and drag and drop |
 | `Sources/LiveEditor.*` | Native editor, typing shortcuts, formatting, list layout, and undo integration |
+| `Sources/LineNumberView.*` | Line numbers beside the editor |
 | `Sources/LiveFormatting.*` | Semantic formatting attributes and draft snapshots |
 | `Sources/LiveMarkdown.*` | Supported Markdown import, export, and inline matching |
 | `Sources/TaskListEditing.*` | Checkbox list toggling, sorting, and selection mapping |

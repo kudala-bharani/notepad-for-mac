@@ -16,6 +16,7 @@ Use **Find a setting** to search across Settings sections. Change a setting dire
 | --- | --- |
 | **Markdown formatting** | Live Markdown, the Format menu’s text styles, and **Edit → Paste as Markdown**. |
 | **Wrap long lines** | Fit long lines to the editor width. On by default for new installations. |
+| **Show line numbers** | Number each line beside the editor. A wrapped line keeps one number, and copied text and saved files never include them. |
 | **Check spelling as you type** | Show macOS spelling hints in new and reopened notes. Automatic correction stays off. |
 | **Make pasted URLs clickable** | Turn a pasted standalone HTTP or HTTPS address into a link, independently of Markdown. |
 | **Show word and character count** | Show the length of the current note at the bottom of the editor. Select text to count only the selection. |

@@ -132,6 +132,7 @@ swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swi
     "${project_directory}/Sources/SettingsSearchField.m" \
     "${project_directory}/Sources/LiveEditor.m" "${project_directory}/Sources/LiveFormatting.m" \
     "${project_directory}/Sources/LiveMarkdown.m" "${project_directory}/Sources/EditorTypography.m" \
+    "${project_directory}/Sources/LineNumberView.m" \
     "${project_directory}/Sources/TaskListEditing.m" "${project_directory}/Sources/TabStrip.m" \
     "${project_directory}/Sources/KanbanBoard.m" "${project_directory}/Sources/KanbanView.m" \
     "${project_directory}/Sources/NoteSearch.m" "${project_directory}/Sources/NoteSearchResults.m" \
