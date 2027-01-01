@@ -28,6 +28,7 @@ extern NSString *const NPRestoreTabsDefaultsKey;
 extern NSString *const NPSuggestFilenamesDefaultsKey;
 extern NSString *const NPExportNotesDefaultsKey;
 extern NSString *const NPAutoHideTabsDefaultsKey;
+extern NSString *const NPAlwaysOnTopDefaultsKey;
 extern NSString *const NPShowTabsInSidebarDefaultsKey;
 extern NSString *const NPDragToReorderTabsDefaultsKey;
 extern NSString *const NPPinTabsDefaultsKey;

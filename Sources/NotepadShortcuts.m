@@ -87,6 +87,7 @@ NSArray<NPShortcut *> *NPShortcuts(void) {
             Shortcut(@"decrease-text-size", @"Decrease Text Size", @"View", @"-", cmd, YES),
             Shortcut(@"actual-text-size", @"Reset Text Size", @"View", @"0", cmd, YES),
             Shortcut(@"minimize", @"Minimize Window", @"Window", @"m", cmd, NO),
+            Shortcut(@"always-on-top", @"Always on Top", @"Window", @"", 0, YES),
             Shortcut(@"next-tab", @"Select Next Tab", @"Window", @"\t", ctrl, YES),
             Shortcut(@"previous-tab", @"Select Previous Tab", @"Window", @"\t", ctrl | shift, YES),
             Shortcut(@"move-tab-earlier", @"Move Tab Earlier", @"Window", @"", 0, YES),

@@ -300,6 +300,8 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL reordersChecklistItems;
 @property (nonatomic) BOOL restoresTabs;
 @property (nonatomic) BOOL autoHidesTabs;
+@property (nonatomic) BOOL staysOnTop;
+@property (nonatomic) NSUInteger openDialogs;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL pinsTabs;
@@ -367,6 +369,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)formatBlock:(NSMenuItem *)sender;
 - (void)formatInline:(NSMenuItem *)sender;
 - (void)toggleTask:(id)sender;
+- (void)toggleAlwaysOnTop:(id)sender;
 - (void)insertDateTime:(id)sender;
 - (void)toggleNotePin:(NSMenuItem *)sender;
 - (void)duplicateTab:(NSMenuItem *)sender;
@@ -597,6 +600,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSMenu *window = Submenu(bar, @"Window");
     [window addItem:ShortcutMenuItem(@"minimize", @"Minimize", @selector(performMiniaturize:), nil)];
     [window addItem:MenuItem(@"Zoom", @selector(performZoom:), @"", 0, nil)];
+    [window addItem:ShortcutMenuItem(@"always-on-top", @"Always on Top", @selector(toggleAlwaysOnTop:), self)];
     [window addItem:NSMenuItem.separatorItem];
     [window addItem:ShortcutMenuItem(@"next-tab", @"Select Next Tab", @selector(nextTab:), self)];
     [window addItem:ShortcutMenuItem(@"previous-tab", @"Select Previous Tab", @selector(previousTab:), self)];
@@ -727,6 +731,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.suggestsFilenames = [defaults boolForKey:NPSuggestFilenamesDefaultsKey];
     self.exportsNotes = [defaults boolForKey:NPExportNotesDefaultsKey];
     self.autoHidesTabs = [defaults boolForKey:NPAutoHideTabsDefaultsKey];
+    self.staysOnTop = [defaults boolForKey:NPAlwaysOnTopDefaultsKey];
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
     self.pinsTabs = [defaults boolForKey:NPPinTabsDefaultsKey];
@@ -782,6 +787,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [self applyLineNumbersToEditor:scroll];
     }
     [self updateFormattingMenus];
+    [self updateWindowLevel];
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     self.exportNotesMenuItem.hidden = !self.exportsNotes;
@@ -891,6 +897,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.window.minSize = [NSWindow frameRectForContentRect:minimumContent styleMask:titledStyle].size;
     [self.window center];
     [self.window setFrameAutosaveName:@"Notepad Window"];
+    // A floating window otherwise loses full screen and its place in Mission Control.
+    self.window.collectionBehavior = NSWindowCollectionBehaviorManaged | NSWindowCollectionBehaviorParticipatesInCycle |
+        NSWindowCollectionBehaviorFullScreenPrimary;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateWindowLevel)
+                                               name:NSWindowDidBecomeKeyNotification object:nil];
+    [self updateWindowLevel];
 
     NSView *root = self.window.contentView;
     self.chromeBacking = [[NPBackgroundFillView alloc] initWithFrame:root.bounds];
@@ -1511,7 +1523,40 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self positionTrafficLights];
 }
 
+- (void)updateWindowLevel {
+    NSWindow *key = NSApp.keyWindow;
+    // About and update windows open at the normal level and would end up behind the note.
+    BOOL yields = NSApp.active && key && key != self.window && !key.sheetParent && key.level == NSNormalWindowLevel;
+    BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    NSWindowLevel level = self.staysOnTop && !self.openDialogs && !fullscreen && !yields ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    if (!self.window || self.window.level == level) return;
+    self.window.level = level;
+    if (yields) [key orderFront:nil];
+}
+
+// Alerts and file panels drop to the normal level while another app is active, so the note has to as well.
+- (NSModalResponse)runModal:(id)dialog {
+    self.openDialogs++;
+    [self updateWindowLevel];
+    NSModalResponse response = [dialog runModal];
+    self.openDialogs--;
+    [self updateWindowLevel];
+    return response;
+}
+
+- (void)toggleAlwaysOnTop:(id)sender {
+    self.staysOnTop = !self.staysOnTop;
+    [NSUserDefaults.standardUserDefaults setBool:self.staysOnTop forKey:NPAlwaysOnTopDefaultsKey];
+    [self updateWindowLevel];
+    [self.settingsController refreshWithWordWrap:self.session.wrapsLines];
+}
+
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
+    [self updateWindowLevel];
+}
+
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
+    self.window.level = NSNormalWindowLevel;
     [self cancelTabRevealTimer];
     self.hiddenTrafficLightBar.hidden = NO;
     self.hiddenTrafficLightBar = nil;
@@ -1519,10 +1564,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
+    [self updateWindowLevel];
     [self updateTabLayout];
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
+    [self updateWindowLevel];
     [self updateTabLayout];
 }
 
@@ -2378,6 +2425,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         item.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
         return self.pinsTabs && note.pinnable && [self.session.notes indexOfObjectIdenticalTo:note] != NSNotFound;
     }
+    if (item.action == @selector(toggleAlwaysOnTop:)) {
+        item.state = self.staysOnTop ? NSControlStateValueOn : NSControlStateValueOff;
+        return self.window != nil;
+    }
     if (item.action == @selector(renameTab:)) return [self canRenameNote:item.representedObject];
     if (item.action == @selector(showFind:)) {
         BOOL settings = [self isShowingSettings];
@@ -2510,12 +2561,22 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         alert.informativeText = [NSString stringWithFormat:@"%@ You can keep the window open and save important tabs as text files.", error.localizedDescription ?: @"An error occurred."];
         [alert addButtonWithTitle:@"Keep Notepad Open"];
         [alert addButtonWithTitle:@"Close Anyway"];
-        return [alert runModal] == NSAlertSecondButtonReturn;
+        return [self runModal:alert] == NSAlertSecondButtonReturn;
     }
     return NO;
 }
 
+- (void)applicationDidBecomeActive:(NSNotification *)notification {
+    [self updateWindowLevel];
+}
+
 - (void)applicationDidResignActive:(NSNotification *)notification {
+    [self updateWindowLevel];
+    NSWindow *dialog = NSApp.modalWindow;
+    if (self.staysOnTop && self.openDialogs && dialog && self.window.visible) {
+        // Both are at the normal level now, and the note can end up in front.
+        [self.window orderWindow:NSWindowBelow relativeTo:dialog.windowNumber];
+    }
     [self dismissNoteSearch];
     [self saveSessionShowingError:NO];
 }
@@ -2544,7 +2605,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     alert.messageText = title;
     alert.informativeText = error.localizedDescription ?: @"An error occurred.";
     [alert addButtonWithTitle:@"OK"];
-    [alert runModal];
+    [self runModal:alert];
 }
 
 - (void)openFiles:(id)sender {
@@ -2552,7 +2613,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = YES;
     panel.message = @"Choose plain-text files to open in tabs.";
-    if ([panel runModal] != NSModalResponseOK) return;
+    if ([self runModal:panel] != NSModalResponseOK) return;
     for (NSURL *url in panel.URLs) [self openURL:url];
 }
 
@@ -2632,7 +2693,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [alert addButtonWithTitle:@"Save a Copy…"];
         [alert addButtonWithTitle:@"Cancel"];
         [alert addButtonWithTitle:@"Replace File"];
-        NSModalResponse answer = [alert runModal];
+        NSModalResponse answer = [self runModal:alert];
         if (answer == NSAlertFirstButtonReturn) [self saveFileAs:sender];
         if (answer != NSAlertThirdButtonReturn) return;
     } else {
@@ -2653,7 +2714,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSString *extension = NPHasMarkdownFormatting(note.formatting) ? @"md" : @"txt";
         panel.nameFieldStringValue = NPSuggestedFilename(self.suggestsFilenames ? note.text : @"", extension);
     }
-    while ([panel runModal] == NSModalResponseOK) {
+    while ([self runModal:panel] == NSModalResponseOK) {
         NSURL *destination = [self.session saveDestinationForNote:note proposedURL:panel.URL];
         if (destination) {
             [self writeNote:note toURL:destination];
@@ -2664,7 +2725,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         alert.informativeText = @"Choose a different name or folder to keep both notes.";
         [alert addButtonWithTitle:@"Choose Another Name…"];
         [alert addButtonWithTitle:@"Cancel"];
-        if ([alert runModal] != NSAlertFirstButtonReturn) return;
+        if ([self runModal:alert] != NSAlertFirstButtonReturn) return;
     }
 }
 
@@ -2690,7 +2751,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     panel.canCreateDirectories = YES;
     panel.message = @"Choose a folder for copies of your open notes.";
     panel.prompt = @"Export";
-    if ([panel runModal] != NSModalResponseOK) return;
+    if ([self runModal:panel] != NSModalResponseOK) return;
 
     NSArray<NPNote *> *notes = [self.session notesInTabOrderWithPinning:self.pinsTabs];
     NPNoteExport *result = NPExportNotes(notes, panel.URL, self.preferredMarkdownMode);
@@ -2706,7 +2767,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         alert.accessoryView = scroll;
     }
     [alert addButtonWithTitle:@"OK"];
-    [alert runModal];
+    [self runModal:alert];
 }
 
 - (void)writeNote:(NPNote *)note toURL:(NSURL *)url {
