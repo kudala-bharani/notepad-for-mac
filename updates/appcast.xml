@@ -3,22 +3,29 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.8.9</title>
-            <pubDate>Sun, 27 Dec 2026 18:33:32 -0500</pubDate>
-            <sparkle:version>28</sparkle:version>
-            <sparkle:shortVersionString>1.8.9</sparkle:shortVersionString>
+            <title>1.8.10</title>
+            <pubDate>Fri, 01 Jan 2027 16:04:10 -0500</pubDate>
+            <sparkle:version>29</sparkle:version>
+            <sparkle:shortVersionString>1.8.10</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.9
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.10
 
-Thanks to ILIA ([@iaghp](https://github.com/iaghp)) for restoring tab actions in VoiceOver and reporting the incorrect message after closing a tab.
+Thanks to ILIA ([@iaghp](https://github.com/iaghp)) for all seven contributions in this release.
 
-### Fixed
+### Added
 
-- **VoiceOver tab actions.** Use the Actions menu to close a tab in the top bar or sidebar, even when another note is selected. Turn on **Pinned tabs** or **Duplicate tabs** in Settings → Tabs & Drafts to add those actions to the menu.
-- **Close Tab.** Notepad now confirms the Close action before removing the tab to prevent VoiceOver from reporting “no action available” after a successful close.
-- **Duplicate Tab.** Notepad now confirms the action before moving focus to the new draft, so the accessibility request succeeds when the copy opens.
+- **Always on top.** Choose **Window → Always on Top** to keep Notepad visible while you work in another app. This option is off by default and pauses in full screen.
+- **Rename tabs.** Enable this in Settings → Tabs & Drafts, then right-click an unsaved tab and choose **Rename Tab…** to give it a title without changing the first line.
+- **Copy as Markdown.** With **Markdown formatting** on, select a passage and choose **Edit → Copy as Markdown** to copy its Markdown source. Ordinary ⌘C still copies the visible text.
+- **Strikethrough.** With **Markdown formatting** on, select text and choose **Format → Strikethrough** to cross it out or remove the strike.
+- **Insert date and time.** Enable this in Settings → Editing, then choose **Edit → Insert Date and Time** to add a timestamp in your Mac’s regional format.
+
+### Changed
+
+- **Kanban card counts.** Each column on the **Kanban board** now shows how many cards it holds.
+- **Reset All Shortcuts.** Notepad asks for confirmation before restoring every shortcut to its default. Cancel to keep your custom shortcuts.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.9-preview/Notepad-1.8.9.dmg" length="3474832" type="application/octet-stream" sparkle:edSignature="vyQYX8BXBUUjA6WXMCqmVV+F/bv+5otLHTvhhP9mCubwbpcducWSA237+/8WpcVnWxcHYDEU9fpTEPqpn87TDQ=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.10-preview/Notepad-1.8.10.dmg" length="3502265" type="application/octet-stream" sparkle:edSignature="0iMjhRaAv+RMoT835zO5HTb82c0X1msVcEOp6f8jkmIqG6khyA1Ws8pCMA3tz5oA9QnUH0eQgYodMIm7s6yYCw=="/>
         </item>
     </channel>
 </rss>
